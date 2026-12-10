@@ -8,6 +8,16 @@ on:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    # The migration tests also run against PostgreSQL, the production database.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: liversira
+          POSTGRES_PASSWORD: liversira
+          POSTGRES_DB: liversira_test
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U liversira" --health-interval 2s --health-retries 30
     defaults:
       run:
         working-directory: backend
@@ -24,6 +34,8 @@ jobs:
       - run: uv pip install --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match -r requirements.txt
       - run: uv run --no-sync ruff check .
       - run: uv run --no-sync pytest -q
+        env:
+          LIVERSIRA_TEST_DATABASE_URL: postgresql://liversira:liversira@localhost:5432/liversira_test
 
   frontend:
     runs-on: ubuntu-latest
@@ -40,3 +52,17 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+
+  # The deployed image: build it, start it with PostgreSQL, and check it end to end.
+  # Without Git LFS here the image model is missing (503), which the smoke test allows.
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - run: echo "LIVERSIRA_JWT_SECRET=$(openssl rand -hex 32)" > .env
+      - run: docker compose up --build --detach
+      - run: python3 deploy/smoke_test.py http://localhost:8000
+      - if: failure()
+        run: docker compose logs app

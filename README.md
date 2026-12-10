@@ -14,6 +14,7 @@ web app works in English and Arabic (right-to-left, IBM Plex Sans Arabic).
 |---|---|
 | `backend/` | FastAPI: JWT accounts, SQLAlchemy database (SQLite or PostgreSQL), prediction endpoints, history |
 | `frontend/` | React + Vite + TypeScript web app |
+| `deploy/` | Container start script, Hugging Face Space and bundle builder, end-to-end smoke test ([DEPLOY.md](DEPLOY.md)) |
 | `ml/` | [LiverSira-AI](https://github.com/zeyadwaled25/LiverSira-AI) as a git submodule, pinned to a commit: the frozen models and their code |
 
 The models are not copied here. The API loads them from `ml/`, so the platform always runs
@@ -41,10 +42,16 @@ into `ml/`, report analysis answers 503 and image analysis works.
 
 Settings, endpoints and what is stored: [API.md](API.md).
 
+## Deployment
+
+One Docker image serves the API, the models and the web app on one port. `docker compose up --build`
+runs it locally with PostgreSQL. The demo runs on a free Hugging Face Gradio Space that loads the code
+from a private Hugging Face repository, with a free Neon database, deployed from `main` by GitHub Actions. Setup and migrations: [DEPLOY.md](DEPLOY.md).
+
 ## Tests
 
 ```bash
-cd backend && pytest        # 47 API tests with fake models
+cd backend && pytest        # API tests with fake models, migrations, deployment
 cd frontend && npm test     # UI tests for the design's test cases C1-C6
 ```
 

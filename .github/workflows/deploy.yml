@@ -1,0 +1,48 @@
+name: deploy
+
+# After CI passes on main, upload the code to the private bundle repository on Hugging Face and the
+# generated files to the public Gradio Space, which then restarts with them. Set up once (DEPLOY.md):
+#   repository variable HF_SPACE  = <hf-user>/liversira
+#   repository secret   HF_TOKEN  = a Hugging Face token with write access
+# Without HF_SPACE the job is skipped.
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: true
+
+jobs:
+  huggingface:
+    if: >-
+      vars.HF_SPACE != '' && (github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    env:
+      REF: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
+          submodules: true
+      - run: git -C ml lfs pull          # the image model's checkpoints
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: frontend
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install huggingface_hub==2.7.0
+      - run: python deploy/huggingface/make_space.py --out build/hf --upload "$HF_SPACE" --message "Deploy $REF"
+        env:
+          HF_SPACE: ${{ vars.HF_SPACE }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}

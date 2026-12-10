@@ -1,0 +1,91 @@
+# Deployment
+
+The demo runs for free on Hugging Face and Neon:
+
+| Piece | Where | What |
+|---|---|---|
+| App | Public [Gradio Space](https://huggingface.co/docs/hub/spaces-sdk-gradio) on ZeroGPU hardware (free) | `app.py`, `space.json`, `requirements.txt`, `README.md`: no project code |
+| Code | Private Hugging Face model repository `<user>/liversira-bundle` | The API, LiverSira-AI with the image model's checkpoints, and the built web app |
+| Database | [Neon](https://neon.com/docs/introduction/free-plan) PostgreSQL (free) | Users and cases, with their images |
+
+Hugging Face keeps Docker Spaces for paid plans, so the Space uses the Gradio SDK only as a machine
+to run on: at start, `deploy/huggingface/app.py` downloads the bundle at the exact revision of the
+deploy, runs the database migrations and starts the API, which also serves the web app, on port 7860.
+The models run on the CPU; no GPU time is used. The code stays private: the Space's own files are
+public, but they contain no project code.
+
+After CI passes on `main`, the `deploy` workflow builds the web app, uploads the bundle and then the
+Space's files (`deploy/huggingface/make_space.py`), and the Space restarts with them.
+
+Free Spaces sleep after a while without visitors and take a minute or two to wake up: open the link
+a few minutes before a presentation. A Space's disk is wiped on every restart, which is why the data
+lives in Neon. ZeroGPU Spaces on free accounts need a verified e-mail and an account older than 30 days.
+
+## Set up once
+
+1. **Neon.** Create a free account at [neon.com](https://neon.com) and a project (region: Frankfurt).
+   Copy the connection string from **Connect**: `postgresql://…@ep-….neon.tech/neondb?sslmode=require`.
+2. **Space.** On Hugging Face: **New Space**, name `liversira`, SDK **Gradio** (Blank), hardware
+   **ZeroGPU** (free), **Public**. Then **Settings → Variables and secrets → New secret** (not
+   *New variable*: variables are public) three times:
+
+   | Secret | Value |
+   |---|---|
+   | `LIVERSIRA_DATABASE_URL` | the Neon connection string |
+   | `LIVERSIRA_JWT_SECRET` | 48 random characters: `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
+   | `LIVERSIRA_BUNDLE_TOKEN` | a Hugging Face token of type **Read** (Settings → Access Tokens) |
+
+3. **GitHub.** In this repository: **Settings → Secrets and variables → Actions**:
+   - **secret** `HF_TOKEN`: a Hugging Face token of type **Write**
+   - **variable** `HF_SPACE`: `<hf-user>/liversira`
+4. **Deploy.** **Actions → deploy → Run workflow** (later, merges to `main` deploy by themselves). It
+   creates the private `<hf-user>/liversira-bundle` repository the first time. The Space installs its
+   requirements (about 5 minutes the first time), then the app is at `https://<hf-user>-liversira.hf.space`.
+5. **Check it:** `python deploy/smoke_test.py https://<hf-user>-liversira.hf.space --image scan.png`
+   signs up a throwaway user, analyses the image and deletes the case.
+
+The report (NLP) model's files are not in Git, so on the Space report analysis says it is
+unavailable and image analysis works, as in local development.
+
+If the Space fails, its **Logs** tab (Build and Container) shows why. A missing secret is named there.
+
+## Run it locally
+
+With Docker, the same code and PostgreSQL:
+
+```bash
+git -C ml lfs pull                                     # the image model's checkpoints
+echo "LIVERSIRA_JWT_SECRET=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" > .env
+docker compose up --build                              # http://localhost:8000
+python deploy/smoke_test.py http://localhost:8000
+```
+
+The Space's start-up, without Hugging Face: build the files, then run `app.py` on the local bundle.
+
+```bash
+npm --prefix frontend run build
+python deploy/huggingface/make_space.py --out build/hf
+pip install -r build/hf/space/requirements.txt
+LIVERSIRA_BUNDLE_DIR=build/hf/bundle LIVERSIRA_JWT_SECRET=... python build/hf/space/app.py
+```
+
+## Other hosts
+
+The Docker image runs anywhere that runs one and gives it about 1 GB of memory. It reads `PORT`
+(default 7860), needs `LIVERSIRA_JWT_SECRET`, and uses `LIVERSIRA_DATABASE_URL`; without a database
+URL it falls back to SQLite inside the container and says so in the log, so data is lost on restart.
+Build it from a checkout whose `ml/` checkpoints are pulled from Git LFS.
+
+## Database migrations
+
+The app runs `alembic upgrade head` before it starts. After changing
+`backend/src/liversira_api/models.py`:
+
+```bash
+cd backend
+alembic revision --autogenerate -m "what changed"      # review the new file in migrations/versions/
+alembic upgrade head
+```
+
+A test fails if the models and the migrations disagree. A local SQLite database made before
+migrations existed (by `create_all`) can be marked as up to date with `alembic stamp head`.
