@@ -29,6 +29,8 @@ class Settings:
     max_report_chars: int = 20_000
     nlp_device: str | None = None
     ml_root: Path = DEFAULT_ML_ROOT
+    # The built web app (``frontend/dist``). When set, the API also serves it, so both run on one origin.
+    static_dir: Path | None = None
 
     @property
     def production(self) -> bool:
@@ -57,6 +59,7 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         max_report_chars=int(env.get("LIVERSIRA_MAX_REPORT_CHARS", defaults.max_report_chars)),
         nlp_device=env.get("LIVERSIRA_NLP_DEVICE") or None,
         ml_root=Path(env.get("LIVERSIRA_ML_ROOT", DEFAULT_ML_ROOT)),
+        static_dir=Path(env["LIVERSIRA_STATIC_DIR"]) if env.get("LIVERSIRA_STATIC_DIR") else None,
     )
 
 

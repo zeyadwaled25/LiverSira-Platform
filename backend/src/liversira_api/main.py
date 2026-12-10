@@ -4,10 +4,11 @@
 """
 
 import logging
+from pathlib import Path
 
-from fastapi import FastAPI, Request, status
+from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from liversira_api.config import Settings, get_settings
 from liversira_api.db import Database
@@ -48,7 +49,32 @@ def create_app(settings: Settings | None = None, models: Models | None = None) -
     app.include_router(auth.router)
     app.include_router(cases.router)
     app.include_router(predictions.router)
+    if settings.static_dir:
+        serve_web_app(app, settings.static_dir)
     return app
+
+
+def serve_web_app(app: FastAPI, static_dir: Path) -> None:
+    """Serve the built web app (``frontend/dist``) next to the API, from the same origin.
+
+    Files that exist are sent as they are; any other path gets ``index.html``, so the web app's own
+    routes (``/cases/12``, ``/history``) work on reload. Registered last: the API routes match first.
+    """
+    root = static_dir.resolve()
+    index = root / "index.html"
+    if not index.is_file():
+        raise RuntimeError(f"LIVERSIRA_STATIC_DIR has no index.html: {root} (run `npm run build` in frontend/)")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def web_app(path: str) -> FileResponse:
+        if path == "api" or path.startswith("api/"):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Not Found")
+        file = (root / path).resolve()
+        if path and file.is_relative_to(root) and file.is_file():
+            # Vite puts a content hash in every file name under assets/, so those never change.
+            cache = "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"
+            return FileResponse(file, headers={"Cache-Control": cache})
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
 
 def __getattr__(name: str):

@@ -1,5 +1,5 @@
 # Run from backend/:  pip install -r requirements.txt
 # The LiverSira-AI package (models, preprocessing, NLP pipeline) from the submodule:
 -e ../ml
-# This API, with the test tools:
--e .[dev]
+# This API, with the test tools and the PostgreSQL driver:
+-e .[dev,postgres]

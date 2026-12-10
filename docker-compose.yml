@@ -1,0 +1,32 @@
+# The deployed setup on one machine: the app image and PostgreSQL.
+#   git -C ml lfs pull
+#   echo "LIVERSIRA_JWT_SECRET=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" > .env
+#   docker compose up --build            # http://localhost:8000
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: liversira
+      POSTGRES_PASSWORD: liversira
+      POSTGRES_DB: liversira
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U liversira"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  app:
+    build: .
+    ports:
+      - "8000:7860"
+    environment:
+      LIVERSIRA_DATABASE_URL: postgresql://liversira:liversira@db/liversira
+      LIVERSIRA_JWT_SECRET: ${LIVERSIRA_JWT_SECRET:?set LIVERSIRA_JWT_SECRET in .env (32+ characters)}
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db:
