@@ -1,0 +1,160 @@
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { api, ApiError, type Case, type CaseField } from "../api";
+import { useCaseDraft } from "../caseDraft";
+import FlagBanner, { NotComparedNote } from "../components/FlagBanner";
+import ImageCard from "../components/ImageCard";
+import ReportCard from "../components/ReportCard";
+import { dateTime } from "../format";
+
+type Tab = "image" | "report";
+
+export default function CaseReviewPage() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { setFile, setReport, setSameExam, clear } = useCaseDraft();
+  const [data, setData] = useState<Case | null>(null);
+  const [image, setImage] = useState<Blob | null>(null);
+  const [src, setSrc] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("image");
+  const [confirming, setConfirming] = useState(false);
+
+  useEffect(() => {
+    const caseId = Number(id);
+    let url: string | null = null;
+    let live = true;
+    setData(null);
+    setError(null);
+    api
+      .getCase(caseId)
+      .then((c) => live && setData(c))
+      .catch((e) => live && setError(e instanceof ApiError ? e.message : "Could not load the case."));
+    api
+      .caseImage(caseId)
+      .then((blob) => {
+        if (!live) return;
+        url = URL.createObjectURL(blob);
+        setImage(blob);
+        setSrc(url);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [id]);
+
+  function closeCase() {
+    clear();
+    navigate("/");
+  }
+
+  // Back to New case with this case's inputs, minus the part the user wants to replace.
+  function reopen(keepImage: boolean) {
+    if (!data) return;
+    clear();
+    if (keepImage && image) setFile(new File([image], data.image.input_name ?? "image", { type: image.type }));
+    setReport(data.report?.text ?? "");
+    setSameExam(data.same_exam);
+    navigate("/");
+  }
+
+  async function remove() {
+    if (!data) return;
+    await api.removeCase(data.id);
+    navigate("/history");
+  }
+
+  function reveal(field: CaseField) {
+    setTab(field === "image" ? "image" : "report");
+  }
+
+  if (error) {
+    return (
+      <div className="page">
+        <h1>Case review</h1>
+        <section className="card state-card" role="alert">
+          <p className="state-title">{error}</p>
+          <Link to="/history" className="btn">
+            Back to history
+          </Link>
+        </section>
+      </div>
+    );
+  }
+  if (!data) {
+    return (
+      <div className="page">
+        <h1>Case review</h1>
+        <section className="card state-card" role="status">
+          <p className="state-title">
+            <span className="spinner" aria-hidden="true" /> Loading the case…
+          </p>
+        </section>
+      </div>
+    );
+  }
+
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <div className="eyebrow">Saved case · {dateTime(data.created_at)}</div>
+          <h1>Case review</h1>
+        </div>
+        <div className="row">
+          {confirming ? (
+            <>
+              <span className="muted small">Delete this case, its image and report?</span>
+              <button type="button" className="btn small" onClick={remove}>
+                Delete
+              </button>
+              <button type="button" className="btn small ghost" onClick={() => setConfirming(false)}>
+                Keep
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn ghost" onClick={() => setConfirming(true)}>
+              Delete case
+            </button>
+          )}
+          <button type="button" className="btn" onClick={closeCase}>
+            Close case
+          </button>
+        </div>
+      </div>
+
+      <div className="case-top">
+        <FlagBanner data={data} onReveal={reveal} />
+        {data.report !== null && !data.same_exam && <NotComparedNote />}
+      </div>
+
+      <div className="case-tabs" role="tablist" aria-label="Case parts">
+        {(["image", "report"] as const).map((t) => (
+          <button
+            key={t}
+            role="tab"
+            type="button"
+            aria-selected={tab === t}
+            className={tab === t ? "active" : ""}
+            onClick={() => setTab(t)}
+          >
+            {t === "image" ? "Image" : "Report"}
+          </button>
+        ))}
+      </div>
+
+      <div className={`case-grid show-${tab}`}>
+        <div className="case-col image-col">
+          <ImageCard image={data.image} src={src} onAnotherImage={() => reopen(false)} />
+        </div>
+        <div className="case-col report-col">
+          <ReportCard data={data} onAddReport={() => reopen(true)} />
+        </div>
+      </div>
+
+      <p className="muted small foot-note">Deleting this case removes its image and report from your history.</p>
+    </div>
+  );
+}

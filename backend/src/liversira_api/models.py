@@ -1,10 +1,10 @@
-"""Database tables: users and their predictions."""
+"""Database tables: users, their cases and their predictions."""
 
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text
+from sqlalchemy.orm import Mapped, deferred, mapped_column, relationship
 
 from liversira_api.db import Base
 
@@ -23,6 +23,7 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     predictions: Mapped[list["Prediction"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    cases: Mapped[list["Case"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
 
 class Prediction(Base):
@@ -45,3 +46,32 @@ class Prediction(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
     user: Mapped[User] = relationship(back_populates="predictions")
+
+
+class Case(Base):
+    """One case: an ultrasound image and, optionally, the report from the same examination.
+
+    ``content`` is what the Case review screen shows (``cases.build_case``), with both models' outputs.
+    The image is kept so the case can be reviewed again from the history; deleting the case deletes it.
+    """
+
+    __tablename__ = "cases"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    image_name: Mapped[str] = mapped_column(String(255))
+    image_type: Mapped[str] = mapped_column(String(32))
+    image_sha256: Mapped[str] = mapped_column(String(64))
+    # Deferred: the history list does not load the images.
+    image_data: Mapped[bytes] = deferred(mapped_column(LargeBinary))
+    report_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    same_exam: Mapped[bool] = mapped_column(Boolean, default=False)
+    image_label: Mapped[str | None] = mapped_column(String(32), nullable=True)  # "HCC-like", "hemangioma-like"
+    image_status: Mapped[str] = mapped_column(String(16))  # "ok" or "rejected"
+    report_status: Mapped[str | None] = mapped_column(String(16), nullable=True)  # "ok", "unavailable" or None
+    flag_count: Mapped[int] = mapped_column(Integer, default=0)
+    flag_fields: Mapped[list[str]] = mapped_column(JSON, default=list)
+    content: Mapped[dict[str, Any]] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+    user: Mapped[User] = relationship(back_populates="cases")

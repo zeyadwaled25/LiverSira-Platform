@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
+import { Disclaimer } from "../components/Layout";
 import Logo from "../components/Logo";
 
 export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
@@ -38,60 +39,81 @@ export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
   }
 
   return (
-    <div className="auth">
-      <div className="auth-side">
-        <Logo size={44} />
-        <h1>LiverSira AI</h1>
-        <p>Liver ultrasound image classification and radiology report reading, with every result explained and kept in your history.</p>
-        <ul>
-          <li>HCC vs Hemangioma from one B-mode image</li>
-          <li>Lesion presence and count from report text</li>
-          <li>Evidence and limits shown with every result</li>
-        </ul>
-      </div>
-      <form className="card auth-form" onSubmit={submit} noValidate>
-        <h2>{signup ? "Create an account" : "Sign in"}</h2>
-        {signup && (
-          <label>
-            Full name
-            <input value={name} onChange={(e) => setName(e.target.value)} required autoComplete="name" maxLength={120} />
-          </label>
-        )}
-        <label>
-          E-mail
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
-        </label>
-        <label>
-          Password
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            autoComplete={signup ? "new-password" : "current-password"}
-          />
-          {signup && <span className="hint">At least 8 characters, with a letter and a digit.</span>}
-        </label>
-        {error && (
-          <div className="alert" role="alert">
-            {error}
+    <div className="auth-page">
+      <Disclaimer />
+      <div className="auth">
+        <div className="auth-side">
+          <div className="brand">
+            <Logo size={36} />
+            <span>LiverSira AI</span>
+            <span className="badge">Research prototype</span>
           </div>
-        )}
-        <button className="btn primary" disabled={busy}>
-          {busy ? "Please wait…" : signup ? "Create account" : "Sign in"}
-        </button>
-        <p className="muted small center">
-          {signup ? (
-            <>
-              Already have an account? <Link to="/login">Sign in</Link>
-            </>
-          ) : (
-            <>
-              New here? <Link to="/signup">Create an account</Link>
-            </>
+          <p>
+            A research tool that reads one liver ultrasound image and, if you have it, the radiology report from the
+            same examination. It shows what each model found, where in the report it came from, and what to check.
+          </p>
+          <ul>
+            <li>Image: HCC-like or hemangioma-like, for a lesion already found</li>
+            <li>Report: whether a lesion is mentioned, and how many</li>
+            <li>Review flags for anything to check, and the models' known limits</li>
+          </ul>
+        </div>
+        <form className="card auth-form" onSubmit={submit} noValidate>
+          <h1>{signup ? "Create an account" : "Sign in"}</h1>
+          {signup && (
+            <label>
+              Full name
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+                autoComplete="name"
+                maxLength={120}
+              />
+            </label>
           )}
-        </p>
-      </form>
+          <label>
+            E-mail
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              autoComplete="email"
+            />
+          </label>
+          <label>
+            Password
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              autoComplete={signup ? "new-password" : "current-password"}
+            />
+            {signup && <span className="hint">At least 8 characters, with a letter and a digit.</span>}
+          </label>
+          {error && (
+            <div className="banner flag" role="alert">
+              {error}
+            </div>
+          )}
+          <button className="btn primary" disabled={busy}>
+            {busy ? "Please wait…" : signup ? "Create account" : "Sign in"}
+          </button>
+          <p className="muted small center">
+            {signup ? (
+              <>
+                Already have an account? <Link to="/login">Sign in</Link>
+              </>
+            ) : (
+              <>
+                New here? <Link to="/signup">Create an account</Link>
+              </>
+            )}
+          </p>
+        </form>
+      </div>
     </div>
   );
 }

@@ -1,6 +1,18 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "../auth";
+import { WarningIcon } from "./Icons";
 import Logo from "./Logo";
+
+export function Disclaimer() {
+  return (
+    <div className="disclaimer" role="note">
+      <WarningIcon />
+      <span>
+        <strong>Research model — not a diagnosis.</strong> Do not use it to confirm or rule out HCC.
+      </span>
+    </div>
+  );
+}
 
 export default function Layout() {
   const { user, signOut } = useAuth();
@@ -9,30 +21,27 @@ export default function Layout() {
       <header className="topbar">
         <NavLink to="/" className="brand">
           <Logo />
-          <span>
-            LiverSira <strong>AI</strong>
-          </span>
+          <span>LiverSira AI</span>
         </NavLink>
-        <nav className="nav">
+        <span className="badge">Research prototype</span>
+        <nav className="nav" aria-label="Main">
           <NavLink to="/" end>
-            New analysis
+            New case
           </NavLink>
           <NavLink to="/history">History</NavLink>
-          <NavLink to="/about">Models</NavLink>
+          <NavLink to="/about">About the model</NavLink>
         </nav>
         <div className="account">
-          <span className="muted hide-sm">{user?.full_name}</span>
-          <button className="btn ghost small" onClick={signOut}>
+          <span className="muted small hide-sm">{user?.full_name}</span>
+          <button type="button" className="btn ghost small" onClick={signOut}>
             Sign out
           </button>
         </div>
       </header>
+      <Disclaimer />
       <main className="content">
         <Outlet />
       </main>
-      <footer className="footer">
-        Research prototype for a graduation project. Not a medical device; not for diagnosis or treatment.
-      </footer>
     </div>
   );
 }
