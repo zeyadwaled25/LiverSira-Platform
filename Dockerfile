@@ -4,13 +4,10 @@
 #   docker compose up --build            # with PostgreSQL, http://localhost:8000
 #
 # The image model's checkpoints must be real files, not Git LFS pointers: run `git -C ml lfs pull` first.
-# deploy/huggingface/make_space.py builds the Hugging Face Space's Dockerfile from this one: it swaps
-# the "source" stage below for a git clone and keeps everything after it as it is.
+# Used locally and in CI; the free Hugging Face deployment runs the same code without Docker (DEPLOY.md).
 
-# ---- source ----
 FROM scratch AS source
 COPY . /src
-# ---- end source ----
 
 FROM node:22-slim AS web
 WORKDIR /web

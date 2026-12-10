@@ -1,9 +1,8 @@
-"""The Hugging Face Space's Dockerfile, generated from the repository's Dockerfile."""
+"""The free Hugging Face deployment: the private bundle and the public Gradio Space's files."""
 
 import importlib.util
+import json
 from pathlib import Path
-
-import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("make_space", ROOT / "deploy" / "huggingface" / "make_space.py")
@@ -11,20 +10,30 @@ make_space = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(make_space)
 
 
-def test_space_dockerfile_clones_the_commit_and_keeps_the_rest(tmp_path):
-    make_space.build(tmp_path, "zeyadwaled25/LiverSira-Platform", "0123abcd")
-    original = (ROOT / "Dockerfile").read_text()
-    space = (tmp_path / "Dockerfile").read_text()
-    assert "COPY . /src" not in space
-    assert "ARG REF=0123abcd" in space and "id=GITHUB_TOKEN" in space and "lfs pull" in space
-    # Everything after the source stage is the repository's own Dockerfile, unchanged.
-    tail = original.split("# ---- end source ----\n", 1)[1]
-    assert space.endswith(tail)
+def test_requirements_pin_everything_once_with_cpu_torch():
+    reqs = make_space.requirements()
+    assert reqs[0] == "--extra-index-url https://download.pytorch.org/whl/cpu"
+    pins = reqs[1:]
+    assert all("==" in r for r in pins)
+    names = [r.split("==")[0].split("[")[0].lower() for r in pins]
+    assert len(names) == len(set(names))
+    for needed in ("torch", "fastapi", "alembic", "psycopg", "transformers", "uvicorn"):
+        assert needed in names
+
+
+def test_space_files_hold_no_code(tmp_path):
+    make_space.build_space(tmp_path, "someone/liversira-bundle", "0123abcd")
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["README.md", "app.py", "requirements.txt", "space.json"]
+    assert json.loads((tmp_path / "space.json").read_text()) == {"bundle": "someone/liversira-bundle",
+                                                                 "revision": "0123abcd"}
     readme = (tmp_path / "README.md").read_text()
-    assert readme.startswith("---\n") and "sdk: docker" in readme and "app_port: 7860" in readme
+    assert readme.startswith("---\n") and "sdk: gradio" in readme and f"sdk_version: {make_space.GRADIO_VERSION}" in readme
+    assert 'python_version: "3.12"' in readme
 
 
-@pytest.mark.parametrize("repo,ref", [("a/b; rm -rf /", "main"), ("a/b", "main && curl x"), ("a/b", "$(id)")])
-def test_space_dockerfile_refuses_odd_values(repo, ref):
-    with pytest.raises(ValueError):
-        make_space.space_dockerfile((ROOT / "Dockerfile").read_text(), repo, ref)
+def test_bundle_skips_what_the_models_do_not_need():
+    names = ["src", "models", "notebooks", "tests", "data", ".git", ".github", "x.egg-info", "results"]
+    assert make_space._ignore_ml(str(ROOT / "ml"), names) == {"notebooks", "tests", "data", ".git", ".github",
+                                                              "x.egg-info"}
+    # Below the top level only caches are skipped: a package may have its own "data" folder.
+    assert make_space._ignore_ml(str(ROOT / "ml" / "src"), ["data", "__pycache__"]) == {"__pycache__"}
