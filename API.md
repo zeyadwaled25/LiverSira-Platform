@@ -41,8 +41,8 @@ Tables are created at start-up (`create_all`); there are no migrations yet.
 
 ## Endpoints
 
-Interactive docs at `/docs` (use **Authorize** to sign in). All `/api/predictions` routes need
-`Authorization: Bearer <token>`, and each user sees only their own predictions.
+Interactive docs at `/docs` (use **Authorize** to sign in). All `/api/cases` and `/api/predictions`
+routes need `Authorization: Bearer <token>`, and each user sees only their own cases and predictions.
 
 | Method | Path | |
 |---|---|---|
@@ -51,6 +51,12 @@ Interactive docs at `/docs` (use **Authorize** to sign in). All `/api/prediction
 | POST | `/api/auth/token` | The same sign-in as a form, for `/docs` |
 | GET | `/api/auth/me` | The signed-in user |
 | GET | `/api/models` | The two models and whether each is loaded or unavailable |
+| POST | `/api/cases` | Multipart `image` (JPG or PNG), optional `report_text`, `same_exam` (bool). Runs both models, builds the Case review content and saves the case with its image. 413 too large, 415 not a JPG/PNG, 503 image model missing. A missing report model does not fail the case: its `report.status` is `unavailable` |
+| POST | `/api/cases/validate` | Multipart `image`. Checks the image before analysis and stores nothing (see *Image checks*) |
+| GET | `/api/cases` | The user's cases, newest first: `flagged` (true/false), `q` (image file name), `limit`, `offset` |
+| GET | `/api/cases/{id}` | One case, as `POST` returned it |
+| GET | `/api/cases/{id}/image` | The case's image as uploaded |
+| DELETE | `/api/cases/{id}` | Delete the case with its image and report |
 | POST | `/api/predictions/image` | Multipart `file` (PNG, JPEG or BMP) and optional `patient_label`. 413 too large, 415 not an image, 503 model missing |
 | POST | `/api/predictions/report` | `{text, patient_label?}`. The liver sentences are kept first (frozen `liver_text` filter), then pipeline 1.2 runs |
 | GET | `/api/predictions` | History, newest first: `kind`, `q` (label search), `limit`, `offset` |
@@ -68,11 +74,52 @@ Interactive docs at `/docs` (use **Authorize** to sign in). All `/api/prediction
 - **No Grad-CAM:** its mass falls on the edges of the ultrasound fan, not on the lesion
   ([model card](ml/docs/cv/model_card.md)), so it would suggest an explanation the model does not have.
 
+## Cases (what the web app uses)
+
+A case is one B-mode image plus, optionally, the report from the same examination (MVP-1 UI design,
+phase 5). `cases.build_case` turns the two model outputs into what Case review shows, and adds
+nothing the models did not say, except the image-report cross-check:
+
+- **Image:** `label` is `HCC-like` or `hemangioma-like`, with no score (the model card: scores sit
+  near 0 or 1 and do not show how sure a doctor should be). CEUS/Doppler images are `rejected`.
+- **Lesion mentioned:** `stated_absent` (the report says there is no lesion, with the sentence),
+  `unclear`, `not_mentioned`, or `inferred` (P1's Yes/No from the whole report). The first three
+  come from parser v1.2's own presence decision, now returned as `lesion_statement` in the report
+  output, because P1 cannot tell "no lesion" from "not mentioned".
+- **Number of lesions:** a number with the sentence it came from, `estimated` (C3), `not_stated`
+  ("multiple" with no number: C3's guess is not shown) or `not_shown` (no system gave one).
+- **Flags:** the pipeline's review flags in plain words (`presence_count_conflict`,
+  `count_abstained`, `unquantified_count_from_c3`, `empty_liver_text`, `truncated_input`), each
+  linked to its field. Only when `same_exam` is true and the image was classified: a flag when the
+  report says there is no lesion, and a note when it does not mention one.
+
+## Image checks
+
+`POST /api/cases/validate` returns `{ok, checks, width, height, format}`; `POST /api/cases` runs the
+same checks and answers 422 if one fails, so a refused image never reaches the model. Each check
+has `status` (`pass`, `warn`, `fail`, `manual`) and `heuristic` (true when it is an estimate).
+
+| Check | Can refuse? | How |
+|---|---|---|
+| `file` | yes | A readable JPG or PNG |
+| `resolution` | yes, under 128 px | Warns under 224 px (the model's input size) |
+| `colour` | yes | The image model's own rule: more than 0.5% of pixels with channel spread ≥ 60 is Doppler or colour CEUS |
+| `sharpness` | no (heuristic) | Variance of the Laplacian on the 512 px grey image |
+| `exposure` | no (heuristic) | Brightness and contrast of the imaged area |
+| `layout` | no (heuristic) | Dark background around the scan, no large white areas, no side-by-side panels. Catches photos, documents and cropped frames; it cannot reliably tell ultrasound from CT or MRI |
+| `liver` | — | `manual`: no model here checks the organ, so the web app asks the user to confirm it |
+
+The heuristic thresholds were set on synthetic frames, not tuned on SMC-LUD images, which is why
+they only warn.
+
 ## Stored data
 
-`users` (e-mail, name, bcrypt hash) and `predictions` (kind, label, summary, score, review
-flag, the model output as JSON, the report text or the image's file name and SHA-256).
-Uploaded images are not stored. Ask users to use case labels, not patient names.
+`users` (e-mail, name, bcrypt hash); `cases` (the image file and its name, type and SHA-256, the
+report text, the same-examination answer, a summary for the history list, and the Case review
+content with both model outputs as JSON); and `predictions` (kind, label, summary, score, review
+flag, the model output as JSON, the report text or the image's file name and SHA-256: images sent
+to `/api/predictions/image` are not stored). Deleting a case or an account deletes its images.
+The New case screen asks users not to include names or patient IDs.
 
 ## Tests
 

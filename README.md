@@ -1,9 +1,12 @@
 # LiverSira Platform
 
 The web platform for [LiverSira-AI](https://github.com/zeyadwaled25/LiverSira-AI): a FastAPI
-backend and a React web app around its frozen liver models. Users sign up, upload a liver
-ultrasound image or paste a radiology report, see the result explained with the model's
-limits, and find it again in their history.
+backend and a React web app around its frozen liver models, built from the MVP-1 UI design.
+Users sign up, open a case with one liver ultrasound image and, optionally, the radiology report
+from the same examination, review both results with the report evidence and review flags, and
+find the case again in their history. Before analysis each image goes through visible checks
+(file, size, Doppler/CEUS colour, blur, exposure, ultrasound frame, and a liver confirmation). The
+web app works in English and Arabic (right-to-left, IBM Plex Sans Arabic).
 
 > Research prototype for a graduation project. Not a medical device; not for diagnosis or treatment.
 
@@ -41,8 +44,8 @@ Settings, endpoints and what is stored: [API.md](API.md).
 ## Tests
 
 ```bash
-cd backend && pytest        # 28 API tests with fake models
-cd frontend && npm test     # UI component tests
+cd backend && pytest        # 47 API tests with fake models
+cd frontend && npm test     # UI tests for the design's test cases C1-C6
 ```
 
 CI runs both on every push and pull request.

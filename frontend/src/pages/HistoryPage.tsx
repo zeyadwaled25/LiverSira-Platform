@@ -1,94 +1,139 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, ApiError, type PredictionPage } from "../api";
-import { dateTime } from "../format";
+import { api, ApiError, type CasePage, type CaseSummary } from "../api";
+import { useI18n, type Key } from "../i18n";
+import { FlagIcon } from "../components/Icons";
+import { imageLabel } from "../components/text";
 
 const PAGE = 10;
+type Filter = "" | "flagged" | "clear";
+type T = (key: Key, vars?: Record<string, string | number>) => string;
+
+function imageText(t: T, c: CaseSummary) {
+  return c.image_status === "ok"
+    ? t("history.image", { label: imageLabel(t, c.image_label) })
+    : t("history.imageRejected");
+}
+
+function reportText(t: T, c: CaseSummary) {
+  if (c.report_status === null) return t("history.noReport");
+  if (c.report_status === "unavailable") return t("history.reportUnavailable");
+  return c.same_exam ? t("history.reportSame") : t("history.reportSeparate");
+}
 
 export default function HistoryPage() {
-  const [kind, setKind] = useState("");
+  const { t, dateTime } = useI18n();
+  const [filter, setFilter] = useState<Filter>("");
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
-  const [page, setPage] = useState<PredictionPage | null>(null);
+  const [page, setPage] = useState<CasePage | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       setSearch(query);
       setOffset(0);
     }, 300);
-    return () => clearTimeout(t);
+    return () => clearTimeout(timer);
   }, [query]);
 
   useEffect(() => {
+    const flagged = filter === "" ? undefined : filter === "flagged";
     api
-      .list({ kind, q: search, limit: PAGE, offset })
+      .cases({ flagged, q: search, limit: PAGE, offset })
       .then((p) => {
         setPage(p);
         setError(null);
       })
-      .catch((e) => setError(e instanceof ApiError ? e.message : "Could not load the history"));
-  }, [kind, search, offset]);
+      .catch((e) => setError(e instanceof ApiError ? e.message : t("history.loadError")));
+  }, [filter, search, offset, t]);
 
   return (
-    <div>
-      <div className="row-between page-head">
-        <h1>History</h1>
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <h1>{t("history.title")}</h1>
+          <p className="lead">{t("history.lead")}</p>
+        </div>
         <Link to="/" className="btn primary">
-          New analysis
+          {t("nav.new")}
         </Link>
       </div>
       <div className="filters">
-        <input placeholder="Search by label…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search by label" />
+        <input
+          placeholder={t("history.search")}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label={t("history.search")}
+        />
         <select
-          value={kind}
+          value={filter}
           onChange={(e) => {
-            setKind(e.target.value);
+            setFilter(e.target.value as Filter);
             setOffset(0);
           }}
-          aria-label="Type"
+          aria-label={t("history.filter")}
         >
-          <option value="">All types</option>
-          <option value="image">Images</option>
-          <option value="report">Reports</option>
+          <option value="">{t("history.all")}</option>
+          <option value="flagged">{t("history.flagged")}</option>
+          <option value="clear">{t("history.clear")}</option>
         </select>
       </div>
-      {error && <div className="alert">{error}</div>}
-      {page && page.items.length === 0 && (
-        <div className="card empty">
-          <p>No results yet.</p>
-          <Link to="/" className="btn primary">
-            Run your first analysis
-          </Link>
+      {error && (
+        <div className="banner flag" role="alert">
+          {error}
         </div>
+      )}
+      {page && page.items.length === 0 && (
+        <section className="card empty">
+          <p>{search || filter ? t("history.noMatch") : t("history.empty")}</p>
+          <Link to="/" className="btn primary">
+            {t("history.start")}
+          </Link>
+        </section>
       )}
       {page && page.items.length > 0 && (
         <>
           <ul className="history">
-            {page.items.map((p) => (
-              <li key={p.id}>
-                <Link to={`/results/${p.id}`} className="card history-item">
-                  <span className={`kind ${p.kind}`}>{p.kind === "image" ? "Image" : "Report"}</span>
+            {page.items.map((c) => (
+              <li key={c.id}>
+                <Link to={`/cases/${c.id}`} className="card history-item">
                   <span className="history-main">
-                    <strong>{p.patient_label || p.input_name || "Untitled"}</strong>
-                    <span className="muted small">{dateTime(p.created_at)}</span>
+                    <strong>
+                      <bdi>{c.image_name}</bdi>
+                    </strong>
+                    <span className="muted small">{dateTime(c.created_at)}</span>
                   </span>
-                  <span className="history-summary">{p.summary}</span>
-                  {p.needs_review && <span className="pill warn">review</span>}
+                  <span className="history-result">
+                    <span>{imageText(t, c)}</span>
+                    <span className="muted small">{reportText(t, c)}</span>
+                  </span>
+                  {c.flag_count > 0 ? (
+                    <span className="tag flag">
+                      <FlagIcon size={14} />{" "}
+                      {c.flag_count === 1 ? t("history.oneFlag") : t("history.flags", { n: c.flag_count })}
+                    </span>
+                  ) : (
+                    <span className="tag">{t("history.noFlags")}</span>
+                  )}
                 </Link>
               </li>
             ))}
           </ul>
           <div className="pager">
             <button className="btn small" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>
-              Previous
+              {t("history.previous")}
             </button>
             <span className="muted small">
-              {offset + 1}–{offset + page.items.length} of {page.total}
+              {t("history.range", { from: offset + 1, to: offset + page.items.length, total: page.total })}
             </span>
-            <button className="btn small" disabled={offset + PAGE >= page.total} onClick={() => setOffset(offset + PAGE)}>
-              Next
+            <button
+              className="btn small"
+              disabled={offset + PAGE >= page.total}
+              onClick={() => setOffset(offset + PAGE)}
+            >
+              {t("history.next")}
             </button>
           </div>
         </>

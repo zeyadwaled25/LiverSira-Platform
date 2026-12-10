@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 
 from liversira_api.config import Settings, get_settings
 from liversira_api.db import Database
-from liversira_api.routers import auth, predictions
+from liversira_api.routers import auth, cases, predictions
 from liversira_api.services import ModelService, Models
 
 log = logging.getLogger(__name__)
@@ -46,6 +46,7 @@ def create_app(settings: Settings | None = None, models: Models | None = None) -
         return {"status": "ok"}
 
     app.include_router(auth.router)
+    app.include_router(cases.router)
     app.include_router(predictions.router)
     return app
 

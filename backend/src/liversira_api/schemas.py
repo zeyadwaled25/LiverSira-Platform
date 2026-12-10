@@ -107,3 +107,43 @@ class ModelInfo(BaseModel):
 
 class ErrorOut(BaseModel):
     detail: Any
+
+
+class CaseFlag(BaseModel):
+    code: str = Field(..., description="Pipeline flag code, or report_no_lesion_image_lesion for the image-report check")
+    field: Literal["lesion_mentioned", "lesion_count", "report", "image"]
+    field_name: str
+    message: str
+    pipeline_code: str | None = None
+
+
+class CaseSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    created_at: datetime
+    image_name: str
+    image_status: str
+    image_label: str | None
+    report_status: str | None = Field(..., description="ok, unavailable, or null when no report was added")
+    same_exam: bool
+    flag_count: int
+    flag_fields: list[str]
+
+
+class CaseOut(BaseModel):
+    id: int
+    created_at: datetime
+    same_exam: bool
+    compared: bool = Field(..., description="True when the image and report results were cross-checked")
+    image: dict[str, Any] = Field(..., description="label, message, note, model_details and the model's output")
+    report: dict[str, Any] | None = Field(..., description="null when no report was added")
+    flags: list[CaseFlag]
+    notes: dict[str, str]
+
+
+class CasePage(BaseModel):
+    items: list[CaseSummary]
+    total: int
+    limit: int
+    offset: int

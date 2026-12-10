@@ -1,36 +1,266 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { api, type ModelInfo } from "../api";
+import { useI18n, type Lang } from "../i18n";
+import { InfoNote } from "../components/FlagBox";
 
-export default function AboutPage() {
+// The model card in the words of the MVP-1 design, in both languages.
+const CONTENT: Record<
+  Lang,
+  {
+    title: string;
+    lead: string;
+    imageModel: string;
+    does: string;
+    doesItems: string[];
+    doesNot: string;
+    doesNotItems: string[];
+    results: string;
+    columns: [string, string, string];
+    rows: [string, string, string][];
+    dataset: string;
+    limitsTitle: string;
+    limits: [string, string][];
+    reader: string;
+    readerText: string;
+    readerItems: string[];
+    versions: string;
+    versionRows: [string, string][];
+  }
+> = {
+  en: {
+    title: "About the model",
+    lead: "Two research models read each case: one for the image, one for the report. Neither gives a diagnosis. This page says what each was trained on, how it did on research data, and where it fails.",
+    imageModel: "Image model",
+    does: "What it does",
+    doesItems: [
+      "Sorts one B-mode image of a liver lesion into HCC-like or hemangioma-like.",
+      "Rejects clear CEUS and Doppler images with a colour check.",
+    ],
+    doesNot: "What it does not do",
+    doesNotItems: [
+      "It does not find lesions. It assumes one is there.",
+      "It cannot say a liver is normal, and knows no lesion types besides these two.",
+    ],
+    results: "Results on research data · test set, 257 images from 74 patients",
+    columns: ["Measure", "Result", "95% interval"],
+    rows: [
+      ["HCC images labelled HCC-like", "96.1% (122 of 127)", "90.8% – 100%"],
+      ["Hemangioma images labelled hemangioma-like", "98.5% (128 of 130)", "96.9% – 100%"],
+      ["Patients sorted correctly", "74 of 74", "small test set; lower bound about 91–93%"],
+    ],
+    dataset:
+      "One dataset (SMC-LUD, Samsung Medical Center, Korea), one split, no external test. Not yet tested on Egyptian patients or scanners.",
+    limitsTitle: "Known limits — read before you rely on a result",
+    limits: [
+      [
+        "It may be reading the source, not the lesion.",
+        "All HCC images came from one source and all hemangioma images from another. The image corners alone separate the two classes (AUC 0.973).",
+      ],
+      [
+        "Its attention is not on the lesion.",
+        "Heat maps fall mostly on the edge of the scan fan, at chance level inside the lesion box. That is why no heat map is shown.",
+      ],
+      ["Its scores sit near 0 or 1.", "They do not show how sure a doctor should be, so no score is shown."],
+      [
+        "Image shape still matters.",
+        "Changing only the shape of the image flipped 11.3% of results; the target was under 10%.",
+      ],
+      ["The two classes were confirmed differently:", "HCC by pathology, hemangioma by imaging."],
+      ["No “uncertain” output yet.", "The uncertain result is a planned behaviour, not a model output."],
+    ],
+    reader: "Report reader",
+    readerText:
+      "Reads an English radiology report and fills two fields: whether a lesion is mentioned, and how many. Each value shows the sentence it came from. The report is processed inside the system and is not sent to outside AI services.",
+    readerItems: [
+      "It was built on generated CT report text (AbdomenAtlas 3.0 Mini, 9,262 reports), not on real ultrasound reports.",
+      "“Multiple lesions” with no number gives no count.",
+      "Telling “not mentioned” apart from “the report says no lesion” is required before release and is not finished yet.",
+    ],
+    versions: "Versions",
+    versionRows: [
+      ["Image model", "CV C2 · ensemble of 3 seeds · v1 preprocessing (224 square) · image threshold 0.362"],
+      ["Report reader", "pipeline 1.2.0 · parser v1.2.0"],
+      ["Data", "SMC-LUD, 5,385 B-mode images · non-commercial research use"],
+    ],
+  },
+  ar: {
+    title: "عن النموذج",
+    lead: "يقرأ كل حالة نموذجان بحثيان: واحد للصورة وواحد للتقرير. لا يعطي أيٌّ منهما تشخيصًا. توضح هذه الصفحة على أي بيانات تدرّب كل نموذج، وكيف كان أداؤه على البيانات البحثية، وأين يخطئ.",
+    imageModel: "نموذج الصورة",
+    does: "ماذا يفعل",
+    doesItems: [
+      "يصنّف صورة B-mode واحدة لآفة في الكبد إلى: تشبه HCC أو تشبه الورم الوعائي (hemangioma).",
+      "يرفض صور CEUS و Doppler الواضحة عن طريق فحص الألوان.",
+    ],
+    doesNot: "ما لا يفعله",
+    doesNotItems: [
+      "لا يكتشف الآفات، بل يفترض وجود آفة.",
+      "لا يستطيع أن يقول إن الكبد سليم، ولا يعرف أنواع آفات غير هذين النوعين.",
+    ],
+    results: "النتائج على البيانات البحثية · مجموعة الاختبار: 257 صورة من 74 مريضًا",
+    columns: ["المقياس", "النتيجة", "فترة الثقة 95%"],
+    rows: [
+      ["صور HCC التي صُنّفت «تشبه HCC»", "96.1% (122 من 127)", "90.8% – 100%"],
+      ["صور الورم الوعائي التي صُنّفت «تشبه الورم الوعائي»", "98.5% (128 من 130)", "96.9% – 100%"],
+      ["المرضى الذين صُنّفوا صحيحًا", "74 من 74", "مجموعة اختبار صغيرة؛ الحد الأدنى نحو 91–93%"],
+    ],
+    dataset:
+      "مجموعة بيانات واحدة (SMC-LUD، مركز سامسونج الطبي، كوريا)، وتقسيم واحد، ودون اختبار خارجي. لم يُختبر بعد على مرضى أو أجهزة مصرية.",
+    limitsTitle: "الحدود المعروفة — اقرأها قبل أن تعتمد على أي نتيجة",
+    limits: [
+      [
+        "قد يقرأ مصدر الصورة لا الآفة.",
+        "كل صور HCC جاءت من مصدر واحد وكل صور الورم الوعائي من مصدر آخر. زوايا الصورة وحدها تكفي للتفريق بين الفئتين (AUC 0.973).",
+      ],
+      [
+        "انتباهه ليس على الآفة.",
+        "خرائط الحرارة تقع غالبًا على حافة مروحة المسح، وداخل مربع الآفة لا تزيد عن الصدفة. لهذا لا تُعرض خريطة حرارة.",
+      ],
+      ["درجاته قريبة من 0 أو 1.", "لا توضح مدى الثقة التي يجب أن يضعها الطبيب، لذلك لا تُعرض أي درجة."],
+      ["شكل الصورة ما زال مؤثرًا.", "تغيير شكل الصورة فقط قلب 11.3% من النتائج، والهدف كان أقل من 10%."],
+      ["تم تأكيد الفئتين بطريقتين مختلفتين:", "HCC بالباثولوجي، والورم الوعائي بالتصوير."],
+      ["لا توجد نتيجة «غير مؤكد» بعد.", "النتيجة غير المؤكدة سلوك مخطط له، وليست من مخرجات النموذج."],
+    ],
+    reader: "قارئ التقارير",
+    readerText:
+      "يقرأ تقرير أشعة باللغة الإنجليزية ويملأ حقلين: هل ذُكرت آفة، وكم عددها. كل قيمة تُظهر الجملة التي أُخذت منها. يُعالَج التقرير داخل النظام ولا يُرسل إلى أي خدمات ذكاء اصطناعي خارجية.",
+    readerItems: [
+      "بُني على نصوص تقارير أشعة مقطعية مولَّدة (AbdomenAtlas 3.0 Mini، 9,262 تقريرًا)، وليس على تقارير ألتراساوند حقيقية.",
+      "عبارة «multiple lesions» بدون رقم لا تعطي عددًا.",
+      "التفريق بين «لم يُذكر» و«يذكر التقرير عدم وجود آفة» مطلوب قبل الإصدار ولم يكتمل بعد.",
+    ],
+    versions: "الإصدارات",
+    versionRows: [
+      ["نموذج الصورة", "CV C2 · ensemble of 3 seeds · v1 preprocessing (224 square) · image threshold 0.362"],
+      ["قارئ التقارير", "pipeline 1.2.0 · parser v1.2.0"],
+      ["البيانات", "SMC-LUD, 5,385 B-mode images · non-commercial research use"],
+    ],
+  },
+};
+
+function ServerStatus() {
+  const { t } = useI18n();
   const [models, setModels] = useState<ModelInfo[] | null>(null);
   useEffect(() => {
-    api.models().then(setModels).catch(() => setModels([]));
+    api
+      .models()
+      .then(setModels)
+      .catch(() => setModels([]));
   }, []);
+  if (!models || models.length === 0) return null;
   return (
-    <div className="narrow">
-      <h1>The models</h1>
-      <p className="muted">Both models are frozen research models. A model loads the first time it is used.</p>
-      {models?.map((m) => (
-        <section className="card" key={m.name}>
-          <div className="row-between">
-            <h3>{m.task}</h3>
-            <span className={`pill ${m.available ? (m.loaded ? "ok" : "") : "danger"}`}>
-              {m.available ? (m.loaded ? "loaded" : "ready") : "unavailable"}
+    <section className="card about-card">
+      <h2>{t("about.server")}</h2>
+      <ul className="status-list">
+        {models.map((m) => (
+          <li key={m.name}>
+            <bdi>{m.task}</bdi>
+            <span className="tag">
+              {m.available ? (m.loaded ? t("about.loaded") : t("about.ready")) : t("about.unavailable")}
             </span>
+          </li>
+        ))}
+      </ul>
+      {models.some((m) => !m.available) && <InfoNote>{t("about.skipped")}</InfoNote>}
+    </section>
+  );
+}
+
+export default function AboutPage() {
+  const navigate = useNavigate();
+  const { t, lang } = useI18n();
+  const c = CONTENT[lang];
+  return (
+    <div className="page narrow">
+      <h1>{c.title}</h1>
+      <p className="lead">{c.lead}</p>
+
+      <section className="card about-card">
+        <h2>{c.imageModel}</h2>
+        <div className="two-col">
+          <div>
+            <h3>{c.does}</h3>
+            <ul>
+              {c.doesItems.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
           </div>
-          <p className="muted small">{m.name}</p>
-          <p>Input: {m.input}</p>
-          {m.detail && <p className="alert small">{m.detail}</p>}
-        </section>
-      ))}
-      <section className="card caveats">
-        <h3>Why there is no heat map</h3>
-        <p>
-          Grad-CAM maps were computed during development, but their weight falls on the edges of the ultrasound fan, not on
-          the lesion. Showing them would suggest an explanation the model does not have, so results are explained with the
-          calibrated probability, the threshold and the text evidence instead.
-        </p>
+          <div>
+            <h3>{c.doesNot}</h3>
+            <ul>
+              {c.doesNotItems.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+
+        <h3>{c.results}</h3>
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                {c.columns.map((col) => (
+                  <th key={col}>{col}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {c.rows.map(([m, r, ci]) => (
+                <tr key={m}>
+                  <td>{m}</td>
+                  <td>
+                    <bdi>{r}</bdi>
+                  </td>
+                  <td>
+                    <bdi>{ci}</bdi>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <InfoNote>{c.dataset}</InfoNote>
+
+        <h3>{c.limitsTitle}</h3>
+        <ul className="limits">
+          {c.limits.map(([title, text]) => (
+            <li key={title}>
+              <strong>{title}</strong> {text}
+            </li>
+          ))}
+        </ul>
       </section>
+
+      <section className="card about-card">
+        <h2>{c.reader}</h2>
+        <p>{c.readerText}</p>
+        <ul>
+          {c.readerItems.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="card about-card">
+        <h2>{c.versions}</h2>
+        <dl className="versions">
+          {c.versionRows.map(([k, v]) => (
+            <div key={k} className="version-row">
+              <dt>{k}</dt>
+              <dd dir="ltr">{v}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      <ServerStatus />
+
+      <button type="button" className="btn" onClick={() => navigate(-1)}>
+        {t("about.back")}
+      </button>
     </div>
   );
 }

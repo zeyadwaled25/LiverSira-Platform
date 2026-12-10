@@ -3,9 +3,9 @@ import type { ReactNode } from "react";
 import { useAuth } from "./auth";
 import Layout from "./components/Layout";
 import AuthPage from "./pages/AuthPage";
-import AnalyzePage from "./pages/AnalyzePage";
+import NewCasePage from "./pages/NewCasePage";
+import CaseReviewPage from "./pages/CaseReviewPage";
 import HistoryPage from "./pages/HistoryPage";
-import ResultPage from "./pages/ResultPage";
 import AboutPage from "./pages/AboutPage";
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -28,9 +28,9 @@ export default function App() {
           </RequireAuth>
         }
       >
-        <Route path="/" element={<AnalyzePage />} />
+        <Route path="/" element={<NewCasePage />} />
+        <Route path="/cases/:id" element={<CaseReviewPage />} />
         <Route path="/history" element={<HistoryPage />} />
-        <Route path="/results/:id" element={<ResultPage />} />
         <Route path="/about" element={<AboutPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

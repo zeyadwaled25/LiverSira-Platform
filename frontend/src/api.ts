@@ -68,29 +68,110 @@ export interface ReportResult {
   evidence_spans: EvidenceSpan[];
   review_flags: ReviewFlag[];
   needs_review: boolean;
+  lesion_statement?: { stated: boolean | null; reason: string | null };
   explanation: string[];
   caveats: string[];
   model: string;
 }
 
-export interface PredictionSummary {
-  id: number;
-  kind: "image" | "report";
-  patient_label: string | null;
-  status: string;
-  summary: string;
-  score: number | null;
-  needs_review: boolean;
-  input_name: string | null;
-  created_at: string;
+export interface Quote {
+  text: string;
+  start: number | null;
+  end: number | null;
 }
 
-export type Prediction =
-  | (PredictionSummary & { kind: "image"; input_text: null; result: ImageResult })
-  | (PredictionSummary & { kind: "report"; input_text: string; result: ReportResult });
+export interface LesionMentioned {
+  state: "stated_absent" | "unclear" | "not_mentioned" | "inferred";
+  value: string;
+  quote: Quote | null;
+  source: string;
+  detail?: string;
+}
 
-export interface PredictionPage {
-  items: PredictionSummary[];
+export interface LesionCount {
+  state: "value" | "estimated" | "not_stated" | "not_shown";
+  value: string | null;
+  quote: Quote | null;
+  label: string;
+  detail?: string;
+}
+
+export type CaseField = "lesion_mentioned" | "lesion_count" | "report" | "image";
+
+export interface CaseFlag {
+  code: string;
+  field: CaseField;
+  field_name: string;
+  message: string;
+  pipeline_code: string | null;
+}
+
+export interface CaseImage {
+  status: "ok" | "rejected";
+  label: "HCC-like" | "hemangioma-like" | null;
+  message: string;
+  note: string | null;
+  model_details: string;
+  input_name: string | null;
+  result: ImageResult;
+}
+
+export type CaseReport =
+  | {
+      status: "ok";
+      text: string;
+      fields_shown: boolean;
+      lesion_mentioned: LesionMentioned | null;
+      lesion_count: LesionCount | null;
+      pipeline_flags: ReviewFlag[];
+      model_details: string;
+      result: ReportResult;
+    }
+  | { status: "unavailable"; text: string; detail: string };
+
+export interface Case {
+  id: number;
+  created_at: string;
+  same_exam: boolean;
+  compared: boolean;
+  image: CaseImage;
+  report: CaseReport | null;
+  flags: CaseFlag[];
+  notes: Partial<Record<CaseField, string>>;
+}
+
+export type CheckId = "file" | "resolution" | "colour" | "sharpness" | "exposure" | "layout" | "liver";
+
+export interface ImageCheck {
+  id: CheckId;
+  status: "pass" | "warn" | "fail" | "manual";
+  heuristic: boolean;
+  value: number | null;
+  message: string;
+}
+
+export interface ImageValidation {
+  ok: boolean;
+  checks: ImageCheck[];
+  width: number | null;
+  height: number | null;
+  format: string | null;
+}
+
+export interface CaseSummary {
+  id: number;
+  created_at: string;
+  image_name: string;
+  image_status: "ok" | "rejected";
+  image_label: string | null;
+  report_status: "ok" | "unavailable" | null;
+  same_exam: boolean;
+  flag_count: number;
+  flag_fields: string[];
+}
+
+export interface CasePage {
+  items: CaseSummary[];
   total: number;
   limit: number;
   offset: number;
@@ -106,7 +187,10 @@ export interface ModelInfo {
 }
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
     super(message);
   }
 }
@@ -139,7 +223,7 @@ function errorMessage(status: number, body: unknown): string {
   return `Request failed (${status})`;
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function send(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   const token = tokenStore.get();
   if (token) headers.set("Authorization", `Bearer ${token}`);
@@ -150,38 +234,51 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   } catch {
     throw new ApiError(0, errorMessage(0, null));
   }
-  if (response.status === 204) return undefined as T;
-  const body = await response.json().catch(() => null);
   if (!response.ok) {
+    const body = await response.json().catch(() => null);
     if (response.status === 401 && token) onUnauthorized();
     throw new ApiError(response.status, errorMessage(response.status, body));
   }
-  return body as T;
+  return response;
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await send(path, init);
+  if (response.status === 204) return undefined as T;
+  return (await response.json().catch(() => null)) as T;
+}
+
+function queryString(params: Record<string, string | number | boolean | undefined>): string {
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => v !== undefined && v !== "" && query.set(k, String(v)));
+  return query.toString();
 }
 
 export const api = {
   register: (email: string, full_name: string, password: string) =>
-    request<TokenResponse>("/api/auth/register", { method: "POST", body: JSON.stringify({ email, full_name, password }) }),
+    request<TokenResponse>("/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify({ email, full_name, password }),
+    }),
   login: (email: string, password: string) =>
     request<TokenResponse>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
   me: () => request<User>("/api/auth/me"),
   models: () => request<ModelInfo[]>("/api/models"),
-  predictImage: (file: File, patientLabel: string) => {
+  validateImage: (image: File) => {
     const form = new FormData();
-    form.append("file", file);
-    if (patientLabel.trim()) form.append("patient_label", patientLabel.trim());
-    return request<Prediction>("/api/predictions/image", { method: "POST", body: form });
+    form.append("image", image);
+    return request<ImageValidation>("/api/cases/validate", { method: "POST", body: form });
   },
-  analyzeReport: (text: string, patientLabel: string) =>
-    request<Prediction>("/api/predictions/report", {
-      method: "POST",
-      body: JSON.stringify({ text, patient_label: patientLabel.trim() || null }),
-    }),
-  list: (params: { kind?: string; q?: string; limit?: number; offset?: number }) => {
-    const query = new URLSearchParams();
-    Object.entries(params).forEach(([k, v]) => v !== undefined && v !== "" && query.set(k, String(v)));
-    return request<PredictionPage>(`/api/predictions?${query}`);
+  createCase: (image: File, reportText: string, sameExam: boolean) => {
+    const form = new FormData();
+    form.append("image", image);
+    if (reportText.trim()) form.append("report_text", reportText);
+    form.append("same_exam", String(sameExam && reportText.trim().length > 0));
+    return request<Case>("/api/cases", { method: "POST", body: form });
   },
-  get: (id: number) => request<Prediction>(`/api/predictions/${id}`),
-  remove: (id: number) => request<void>(`/api/predictions/${id}`, { method: "DELETE" }),
+  cases: (params: { flagged?: boolean; q?: string; limit?: number; offset?: number }) =>
+    request<CasePage>(`/api/cases?${queryString(params)}`),
+  getCase: (id: number) => request<Case>(`/api/cases/${id}`),
+  caseImage: async (id: number) => (await send(`/api/cases/${id}/image`)).blob(),
+  removeCase: (id: number) => request<void>(`/api/cases/${id}`, { method: "DELETE" }),
 };

@@ -89,6 +89,31 @@ def image_response(raw: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def lesion_statement(original: str, liver) -> dict[str, Any]:
+    """What the report itself says about a liver lesion, read by the frozen rule-based parser v1.2.
+
+    The pipeline's presence field comes from P1, a model that reads the whole report and cannot tell
+    "the report says there is no lesion" from "the report does not mention a lesion". Parser v1.2 is
+    the same parser the pipeline routes the count through; here its presence decision and the
+    sentences it used are exposed so the web app can show which of the two it is.
+    ``stated``: True (a lesion is described), False (the report says there is none) or None, with
+    ``reason`` "not_mentioned", "ambiguous" or "conflicting_terms".
+    """
+    from liversira_ai.nlp.baseline import extract_liver_lesion_features_v1_2
+    from liversira_ai.nlp.pipeline import map_span
+
+    parsed = extract_liver_lesion_features_v1_2(liver.text)
+    reasons = [m["reason"] for m in parsed["missing_or_unclear"] if m["field"] == "liver_lesions.has_lesion"]
+    evidence = []
+    for ev in parsed["evidence"]:
+        if ev["target_field"] != "liver_lesions.has_lesion":
+            continue
+        mapped = map_span(liver, original, ev["start"], ev["end"])
+        evidence.append({"text": ev["text"], "original_start": mapped[0] if mapped else None,
+                         "original_end": mapped[1] if mapped else None})
+    return {"stated": parsed["has_lesion"], "reason": reasons[0] if reasons else None, "evidence": evidence}
+
+
 def report_response(original: str, liver, record: dict[str, Any]) -> dict[str, Any]:
     """Pipeline record (offsets into the liver text) plus the same evidence mapped onto the original report."""
     from liversira_ai.nlp.pipeline import map_span
@@ -112,6 +137,7 @@ def report_response(original: str, liver, record: dict[str, Any]) -> dict[str, A
         "evidence_spans": evidence,
         "review_flags": record["review_flags"],
         "needs_review": record["needs_review"],
+        "lesion_statement": lesion_statement(original, liver),
         "explanation": explain_report(record, liver.text),
         "caveats": REPORT_CAVEATS,
         "model": REPORT_MODEL["name"],

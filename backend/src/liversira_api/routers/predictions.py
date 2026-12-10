@@ -32,20 +32,32 @@ def _clean_label(label: str | None) -> str | None:
     return label or None
 
 
-def read_image(data: bytes) -> Image.Image:
-    """Open an upload as an image; 415 for anything that is not a PNG, JPEG or BMP, 413 for huge images."""
+def read_image(data: bytes, formats: set[str] = IMAGE_FORMATS,
+               message: str = "The file is not a readable PNG, JPEG or BMP image") -> Image.Image:
+    """Open an upload as an image; 415 for anything not in ``formats`` or unreadable, 413 for huge images."""
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             image = Image.open(io.BytesIO(data))
-            if image.format not in IMAGE_FORMATS:
-                raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Upload a PNG, JPEG or BMP image")
+            if image.format not in formats:
+                raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, message)
             if image.width * image.height > MAX_PIXELS:
                 raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "The image has too many pixels")
             image.load()
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError, Image.DecompressionBombWarning):
-        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "The file is not a readable PNG, JPEG or BMP image")
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, message)
     return image
+
+
+def read_upload(file: UploadFile, max_mb: float) -> bytes:
+    """The uploaded bytes; 413 above ``max_mb``, 422 when empty."""
+    limit = int(max_mb * 1024 * 1024)
+    data = file.file.read(limit + 1)
+    if len(data) > limit:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, f"The file is larger than {max_mb:g} MB")
+    if not data:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The file is empty")
+    return data
 
 
 @router.get("/models", response_model=list[ModelInfo], tags=["models"])
@@ -61,12 +73,7 @@ def predict_image(user: UserDep, db: DbDep, models: ModelsDep, settings: Setting
                   file: Annotated[UploadFile, File(description="Liver ultrasound B-mode image")],
                   patient_label: Annotated[str | None, Form(max_length=120)] = None) -> Prediction:
     """Classify one ultrasound image as HCC or Hemangioma and save the result."""
-    limit = int(settings.max_upload_mb * 1024 * 1024)
-    data = file.file.read(limit + 1)
-    if len(data) > limit:
-        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, f"The file is larger than {settings.max_upload_mb:g} MB")
-    if not data:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The file is empty")
+    data = read_upload(file, settings.max_upload_mb)
     image = read_image(data)
     try:
         result = models.predict_image(image)
