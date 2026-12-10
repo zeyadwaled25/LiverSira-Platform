@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "liversira-api"
+version = "0.1.0"
+description = "LiverSira AI web API: accounts, the frozen models behind HTTP, and prediction history"
+requires-python = ">=3.12"
+# The models come from the LiverSira-AI package in ../ml (git submodule), installed
+# separately: see requirements.txt.
+dependencies = [
+    "fastapi==0.167.0",
+    "uvicorn==0.56.0",
+    "SQLAlchemy==2.1.10",
+    "PyJWT==2.15.1",
+    "bcrypt==5.1.0",
+    "python-multipart==0.0.34",
+    "email-validator==2.4.0",
+    "Pillow==13.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==9.2.0",
+    "ruff==0.17.6",
+    "httpx==0.28.1",
+]
+postgres = [
+    "psycopg[binary]==3.3.10",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E9", "F"]
