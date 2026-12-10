@@ -19,6 +19,8 @@ def test_requirements_pin_everything_once_with_cpu_torch():
     assert len(names) == len(set(names))
     for needed in ("torch", "fastapi", "alembic", "psycopg", "transformers", "uvicorn"):
         assert needed in names
+    # ZeroGPU refuses torch versions it does not support.
+    assert "torch==2.13.0" in pins and "torchvision==0.28.0" in pins
 
 
 def test_space_files_hold_no_code(tmp_path):
