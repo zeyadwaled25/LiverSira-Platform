@@ -1,0 +1,5 @@
+# Run from backend/:  pip install -r requirements.txt
+# The LiverSira-AI package (models, preprocessing, NLP pipeline) from the submodule:
+-e ../ml
+# This API, with the test tools:
+-e .[dev]

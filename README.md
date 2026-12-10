@@ -1,6 +1,48 @@
 # LiverSira Platform
 
 The web platform for [LiverSira-AI](https://github.com/zeyadwaled25/LiverSira-AI): a FastAPI
-backend and a React web app around its frozen liver models.
+backend and a React web app around its frozen liver models. Users sign up, upload a liver
+ultrasound image or paste a radiology report, see the result explained with the model's
+limits, and find it again in their history.
 
-Research prototype for a graduation project. Not a medical device.
+> Research prototype for a graduation project. Not a medical device; not for diagnosis or treatment.
+
+| Folder | What |
+|---|---|
+| `backend/` | FastAPI: JWT accounts, SQLAlchemy database (SQLite or PostgreSQL), prediction endpoints, history |
+| `frontend/` | React + Vite + TypeScript web app |
+| `ml/` | [LiverSira-AI](https://github.com/zeyadwaled25/LiverSira-AI) as a git submodule, pinned to a commit: the frozen models and their code |
+
+The models are not copied here. The API loads them from `ml/`, so the platform always runs
+the exact frozen version the submodule points to. To move to a newer model release:
+`git -C ml fetch && git -C ml checkout <commit>`, then commit the new pointer.
+
+## Quick start
+
+```bash
+git clone --recurse-submodules https://github.com/zeyadwaled25/LiverSira-Platform.git
+cd LiverSira-Platform
+git -C ml lfs pull                               # image model checkpoints (Git LFS)
+
+cd backend
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt                  # LiverSira-AI from ../ml, then the API
+uvicorn liversira_api.main:app --reload          # API on http://127.0.0.1:8000/docs
+
+cd ../frontend
+npm install && npm run dev                       # web app on http://localhost:5173
+```
+
+The report model's files are not in Git (see the LiverSira-AI README). Until they are copied
+into `ml/`, report analysis answers 503 and image analysis works.
+
+Settings, endpoints and what is stored: [API.md](API.md).
+
+## Tests
+
+```bash
+cd backend && pytest        # 28 API tests with fake models
+cd frontend && npm test     # UI component tests
+```
+
+CI runs both on every push and pull request.
