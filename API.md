@@ -52,6 +52,7 @@ routes need `Authorization: Bearer <token>`, and each user sees only their own c
 | GET | `/api/auth/me` | The signed-in user |
 | GET | `/api/models` | The two models and whether each is loaded or unavailable |
 | POST | `/api/cases` | Multipart `image` (JPG or PNG), optional `report_text`, `same_exam` (bool). Runs both models, builds the Case review content and saves the case with its image. 413 too large, 415 not a JPG/PNG, 503 image model missing. A missing report model does not fail the case: its `report.status` is `unavailable` |
+| POST | `/api/cases/validate` | Multipart `image`. Checks the image before analysis and stores nothing (see *Image checks*) |
 | GET | `/api/cases` | The user's cases, newest first: `flagged` (true/false), `q` (image file name), `limit`, `offset` |
 | GET | `/api/cases/{id}` | One case, as `POST` returned it |
 | GET | `/api/cases/{id}/image` | The case's image as uploaded |
@@ -91,6 +92,25 @@ nothing the models did not say, except the image-report cross-check:
   `count_abstained`, `unquantified_count_from_c3`, `empty_liver_text`, `truncated_input`), each
   linked to its field. Only when `same_exam` is true and the image was classified: a flag when the
   report says there is no lesion, and a note when it does not mention one.
+
+## Image checks
+
+`POST /api/cases/validate` returns `{ok, checks, width, height, format}`; `POST /api/cases` runs the
+same checks and answers 422 if one fails, so a refused image never reaches the model. Each check
+has `status` (`pass`, `warn`, `fail`, `manual`) and `heuristic` (true when it is an estimate).
+
+| Check | Can refuse? | How |
+|---|---|---|
+| `file` | yes | A readable JPG or PNG |
+| `resolution` | yes, under 128 px | Warns under 224 px (the model's input size) |
+| `colour` | yes | The image model's own rule: more than 0.5% of pixels with channel spread ≥ 60 is Doppler or colour CEUS |
+| `sharpness` | no (heuristic) | Variance of the Laplacian on the 512 px grey image |
+| `exposure` | no (heuristic) | Brightness and contrast of the imaged area |
+| `layout` | no (heuristic) | Dark background around the scan, no large white areas, no side-by-side panels. Catches photos, documents and cropped frames; it cannot reliably tell ultrasound from CT or MRI |
+| `liver` | — | `manual`: no model here checks the organ, so the web app asks the user to confirm it |
+
+The heuristic thresholds were set on synthetic frames, not tuned on SMC-LUD images, which is why
+they only warn.
 
 ## Stored data
 

@@ -5,7 +5,7 @@ import { useCaseDraft } from "../caseDraft";
 import FlagBanner, { NotComparedNote } from "../components/FlagBanner";
 import ImageCard from "../components/ImageCard";
 import ReportCard from "../components/ReportCard";
-import { dateTime } from "../format";
+import { useI18n } from "../i18n";
 
 type Tab = "image" | "report";
 
@@ -13,6 +13,7 @@ export default function CaseReviewPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { setFile, setReport, setSameExam, clear } = useCaseDraft();
+  const { t, dateTime } = useI18n();
   const [data, setData] = useState<Case | null>(null);
   const [image, setImage] = useState<Blob | null>(null);
   const [src, setSrc] = useState<string | null>(null);
@@ -29,7 +30,7 @@ export default function CaseReviewPage() {
     api
       .getCase(caseId)
       .then((c) => live && setData(c))
-      .catch((e) => live && setError(e instanceof ApiError ? e.message : "Could not load the case."));
+      .catch((e) => live && setError(e instanceof ApiError ? e.message : t("case.loadError")));
     api
       .caseImage(caseId)
       .then((blob) => {
@@ -43,7 +44,7 @@ export default function CaseReviewPage() {
       live = false;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [id]);
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function closeCase() {
     clear();
@@ -73,11 +74,11 @@ export default function CaseReviewPage() {
   if (error) {
     return (
       <div className="page">
-        <h1>Case review</h1>
+        <h1>{t("case.title")}</h1>
         <section className="card state-card" role="alert">
           <p className="state-title">{error}</p>
           <Link to="/history" className="btn">
-            Back to history
+            {t("case.backToHistory")}
           </Link>
         </section>
       </div>
@@ -86,10 +87,10 @@ export default function CaseReviewPage() {
   if (!data) {
     return (
       <div className="page">
-        <h1>Case review</h1>
+        <h1>{t("case.title")}</h1>
         <section className="card state-card" role="status">
           <p className="state-title">
-            <span className="spinner" aria-hidden="true" /> Loading the case…
+            <span className="spinner" aria-hidden="true" /> {t("case.loading")}
           </p>
         </section>
       </div>
@@ -100,27 +101,27 @@ export default function CaseReviewPage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Saved case · {dateTime(data.created_at)}</div>
-          <h1>Case review</h1>
+          <div className="eyebrow">{t("case.saved", { date: dateTime(data.created_at) })}</div>
+          <h1>{t("case.title")}</h1>
         </div>
         <div className="row">
           {confirming ? (
             <>
-              <span className="muted small">Delete this case, its image and report?</span>
+              <span className="muted small">{t("case.deleteConfirm")}</span>
               <button type="button" className="btn small" onClick={remove}>
-                Delete
+                {t("case.deleteYes")}
               </button>
               <button type="button" className="btn small ghost" onClick={() => setConfirming(false)}>
-                Keep
+                {t("case.keep")}
               </button>
             </>
           ) : (
             <button type="button" className="btn ghost" onClick={() => setConfirming(true)}>
-              Delete case
+              {t("case.delete")}
             </button>
           )}
           <button type="button" className="btn" onClick={closeCase}>
-            Close case
+            {t("case.close")}
           </button>
         </div>
       </div>
@@ -130,17 +131,17 @@ export default function CaseReviewPage() {
         {data.report !== null && !data.same_exam && <NotComparedNote />}
       </div>
 
-      <div className="case-tabs" role="tablist" aria-label="Case parts">
-        {(["image", "report"] as const).map((t) => (
+      <div className="case-tabs" role="tablist" aria-label={t("case.parts")}>
+        {(["image", "report"] as const).map((part) => (
           <button
-            key={t}
+            key={part}
             role="tab"
             type="button"
-            aria-selected={tab === t}
-            className={tab === t ? "active" : ""}
-            onClick={() => setTab(t)}
+            aria-selected={tab === part}
+            className={tab === part ? "active" : ""}
+            onClick={() => setTab(part)}
           >
-            {t === "image" ? "Image" : "Report"}
+            {part === "image" ? t("case.tabImage") : t("case.tabReport")}
           </button>
         ))}
       </div>
@@ -154,7 +155,7 @@ export default function CaseReviewPage() {
         </div>
       </div>
 
-      <p className="muted small foot-note">Deleting this case removes its image and report from your history.</p>
+      <p className="muted small foot-note">{t("case.footNote")}</p>
     </div>
   );
 }

@@ -95,7 +95,7 @@ class FakeModels:
 
 
 def client_for(models=None, **overrides):
-    settings = Settings(database_url="sqlite://", jwt_secret=SECRET, max_upload_mb=0.5, **overrides)
+    settings = Settings(database_url="sqlite://", jwt_secret=SECRET, max_upload_mb=2, **overrides)
     client = TestClient(create_app(settings, models or FakeModels()))
     r = client.post("/api/auth/register", json={"email": "dana@example.com", "full_name": "Dana",
                                                 "password": "secret123"})
@@ -105,7 +105,7 @@ def client_for(models=None, **overrides):
 
 def image_bytes(fmt="PNG"):
     buf = io.BytesIO()
-    Image.new("RGB", (64, 48), (90, 90, 90)).save(buf, format=fmt)
+    Image.open(io.BytesIO(scan_bytes())).save(buf, format=fmt)
     return buf.getvalue()
 
 
@@ -265,3 +265,62 @@ def test_cases_need_sign_in():
     client = TestClient(create_app(Settings(database_url="sqlite://", jwt_secret=SECRET), FakeModels()))
     assert client.get("/api/cases").status_code == 401
     assert post_case(client, C1).status_code == 401
+
+
+# ── image checks ──────────────────────────────────────────────
+
+def scan_bytes(color=None, size=(640, 480), blur=0.0):
+    """A synthetic B-mode-like frame: a speckled fan on a black background."""
+    import numpy as np
+    from PIL import ImageDraw, ImageFilter
+
+    rng = np.random.default_rng(0)
+    mask = Image.new("L", size, 0)
+    ImageDraw.Draw(mask).pieslice((-200, -380, size[0] + 200, size[1] + 40), 60, 120, fill=255)
+    noise = rng.normal(90, 45, (size[1], size[0])).clip(0, 255).astype("uint8")
+    grey = Image.composite(Image.fromarray(noise), Image.new("L", size, 0), mask)
+    frame = grey.filter(ImageFilter.GaussianBlur(blur)) if blur else grey
+    frame = frame.convert("RGB")
+    if color:
+        ImageDraw.Draw(frame).rectangle((250, 200, 330, 260), fill=color)
+    buf = io.BytesIO()
+    frame.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def check(body, check_id):
+    return next(c for c in body["checks"] if c["id"] == check_id)
+
+
+def test_validate_passes_a_b_mode_frame_and_asks_about_the_liver():
+    client = client_for()
+    body = client.post("/api/cases/validate", files={"image": ("a.png", scan_bytes(), "image/png")}).json()
+    assert body["ok"] is True
+    assert {c["id"]: c["status"] for c in body["checks"]} == {
+        "file": "pass", "resolution": "pass", "colour": "pass", "sharpness": "pass", "exposure": "pass",
+        "layout": "pass", "liver": "manual"}
+    assert check(body, "sharpness")["heuristic"] is True and check(body, "colour")["heuristic"] is False
+
+
+def test_validate_refuses_doppler_colour_and_warns_on_blur_and_non_ultrasound():
+    client = client_for()
+    post = lambda data: client.post("/api/cases/validate", files={"image": ("a.png", data, "image/png")}).json()  # noqa: E731
+    doppler = post(scan_bytes(color=(220, 30, 30)))
+    assert doppler["ok"] is False and check(doppler, "colour")["status"] == "fail"
+    blurred = post(scan_bytes(blur=3))
+    assert blurred["ok"] is True and check(blurred, "sharpness")["status"] == "warn"
+    photo = io.BytesIO()
+    Image.new("RGB", (600, 400), (200, 200, 200)).save(photo, format="PNG")
+    flat = post(photo.getvalue())
+    assert flat["ok"] is True and check(flat, "layout")["status"] == "warn"
+    assert post(b"not an image")["checks"][0]["status"] == "fail"
+    tiny = io.BytesIO()
+    Image.new("RGB", (100, 80)).save(tiny, format="PNG")
+    assert check(post(tiny.getvalue()), "resolution")["status"] == "fail"
+
+
+def test_a_case_with_a_refused_image_never_reaches_the_model():
+    client = client_for()
+    r = client.post("/api/cases", files={"image": ("d.png", scan_bytes(color=(220, 30, 30)), "image/png")})
+    assert r.status_code == 422 and "Doppler or CEUS" in r.json()["detail"]
+    assert client.get("/api/cases").json()["total"] == 0

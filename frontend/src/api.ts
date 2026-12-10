@@ -140,6 +140,24 @@ export interface Case {
   notes: Partial<Record<CaseField, string>>;
 }
 
+export type CheckId = "file" | "resolution" | "colour" | "sharpness" | "exposure" | "layout" | "liver";
+
+export interface ImageCheck {
+  id: CheckId;
+  status: "pass" | "warn" | "fail" | "manual";
+  heuristic: boolean;
+  value: number | null;
+  message: string;
+}
+
+export interface ImageValidation {
+  ok: boolean;
+  checks: ImageCheck[];
+  width: number | null;
+  height: number | null;
+  format: string | null;
+}
+
 export interface CaseSummary {
   id: number;
   created_at: string;
@@ -246,6 +264,11 @@ export const api = {
     request<TokenResponse>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
   me: () => request<User>("/api/auth/me"),
   models: () => request<ModelInfo[]>("/api/models"),
+  validateImage: (image: File) => {
+    const form = new FormData();
+    form.append("image", image);
+    return request<ImageValidation>("/api/cases/validate", { method: "POST", body: form });
+  },
   createCase: (image: File, reportText: string, sameExam: boolean) => {
     const form = new FormData();
     form.append("image", image);

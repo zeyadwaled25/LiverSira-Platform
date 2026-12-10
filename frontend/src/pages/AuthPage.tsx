@@ -2,11 +2,13 @@ import { useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
-import { Disclaimer } from "../components/Layout";
+import { useI18n } from "../i18n";
+import { Disclaimer, LanguageSwitch } from "../components/Layout";
 import Logo from "../components/Logo";
 
 export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
   const { user, signIn } = useAuth();
+  const { t } = useI18n();
   const navigate = useNavigate();
   const location = useLocation();
   const [email, setEmail] = useState("");
@@ -23,7 +25,7 @@ export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
     event.preventDefault();
     setError(null);
     if (signup && (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password))) {
-      setError("Use at least 8 characters, with a letter and a digit.");
+      setError(t("auth.weak"));
       return;
     }
     setBusy(true);
@@ -32,7 +34,7 @@ export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
       signIn(response);
       navigate(from, { replace: true });
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Something went wrong");
+      setError(e instanceof ApiError ? e.message : t("common.error"));
     } finally {
       setBusy(false);
     }
@@ -45,24 +47,22 @@ export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
         <div className="auth-side">
           <div className="brand">
             <Logo size={36} />
-            <span>LiverSira AI</span>
-            <span className="badge">Research prototype</span>
+            <span dir="ltr">LiverSira AI</span>
+            <span className="badge">{t("app.badge")}</span>
+            <LanguageSwitch />
           </div>
-          <p>
-            A research tool that reads one liver ultrasound image and, if you have it, the radiology report from the
-            same examination. It shows what each model found, where in the report it came from, and what to check.
-          </p>
+          <p>{t("auth.intro")}</p>
           <ul>
-            <li>Image: HCC-like or hemangioma-like, for a lesion already found</li>
-            <li>Report: whether a lesion is mentioned, and how many</li>
-            <li>Review flags for anything to check, and the models' known limits</li>
+            <li>{t("auth.point1")}</li>
+            <li>{t("auth.point2")}</li>
+            <li>{t("auth.point3")}</li>
           </ul>
         </div>
         <form className="card auth-form" onSubmit={submit} noValidate>
-          <h1>{signup ? "Create an account" : "Sign in"}</h1>
+          <h1>{signup ? t("auth.createAccount") : t("auth.signIn")}</h1>
           {signup && (
             <label>
-              Full name
+              {t("auth.name")}
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -73,9 +73,10 @@ export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
             </label>
           )}
           <label>
-            E-mail
+            {t("auth.email")}
             <input
               type="email"
+              dir="ltr"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
@@ -83,15 +84,16 @@ export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
             />
           </label>
           <label>
-            Password
+            {t("auth.password")}
             <input
               type="password"
+              dir="ltr"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
               autoComplete={signup ? "new-password" : "current-password"}
             />
-            {signup && <span className="hint">At least 8 characters, with a letter and a digit.</span>}
+            {signup && <span className="hint">{t("auth.passwordHint")}</span>}
           </label>
           {error && (
             <div className="banner flag" role="alert">
@@ -99,16 +101,16 @@ export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
             </div>
           )}
           <button className="btn primary" disabled={busy}>
-            {busy ? "Please wait…" : signup ? "Create account" : "Sign in"}
+            {busy ? t("auth.wait") : signup ? t("auth.create") : t("auth.signIn")}
           </button>
           <p className="muted small center">
             {signup ? (
               <>
-                Already have an account? <Link to="/login">Sign in</Link>
+                {t("auth.haveAccount")} <Link to="/login">{t("auth.signIn")}</Link>
               </>
             ) : (
               <>
-                New here? <Link to="/signup">Create an account</Link>
+                {t("auth.newHere")} <Link to="/signup">{t("auth.createAccount")}</Link>
               </>
             )}
           </p>

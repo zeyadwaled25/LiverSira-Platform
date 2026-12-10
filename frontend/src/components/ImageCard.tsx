@@ -1,6 +1,9 @@
 import { Link } from "react-router-dom";
 import type { CaseImage } from "../api";
+import { useI18n } from "../i18n";
 import { InfoNote } from "./FlagBox";
+import { imageLabel } from "./text";
+import ZoomableImage from "./ZoomableImage";
 
 interface Props {
   image: CaseImage;
@@ -8,52 +11,53 @@ interface Props {
   onAnotherImage: () => void;
 }
 
+/** The image result comes first, then the image itself (zoomable), then the model details. */
 export default function ImageCard({ image, src, onAnotherImage }: Props) {
+  const { t } = useI18n();
   const ok = image.status === "ok";
   return (
     <section className="card case-card" aria-labelledby="image-title">
       <h2 className="card-title" id="image-title">
-        Image
+        {t("image.title")}
       </h2>
-      <figure className="scan">
-        <div className="scan-frame">
-          {src ? (
-            <img src={src} alt="The ultrasound image of this case" />
-          ) : (
-            <span className="scan-loading">Loading image…</span>
-          )}
-        </div>
-        <figcaption>
-          {ok ? "B-mode image" : "Image"} · {image.input_name ?? "uploaded image"}
-        </figcaption>
-      </figure>
-      <div className="card-section">
-        <div className="section-label">Image result · research model</div>
+      <div className="card-section result-section">
+        <div className="section-label">{t("image.resultLabel")}</div>
         <p className="result-line" id="field-image" tabIndex={-1}>
-          {ok ? (
-            <>
-              The research model classified this image as <span className="nowrap">{image.label}.</span>
-            </>
-          ) : (
-            image.message
-          )}
+          {ok ? t("image.classified", { label: imageLabel(t, image.label) }) : t("image.rejected")}
         </p>
-        {ok && image.note && <InfoNote>{image.note}</InfoNote>}
+        {ok && <InfoNote>{t("image.assumes")}</InfoNote>}
         {!ok && (
           <button type="button" className="btn" onClick={onAnotherImage}>
-            Upload another image
+            {t("image.another")}
           </button>
         )}
-        {ok && (
+      </div>
+      <figure className="scan">
+        {src ? (
+          <ZoomableImage src={src} alt={t("image.alt")} />
+        ) : (
+          <div className="scan-frame">
+            <span className="scan-loading">{t("image.loading")}</span>
+          </div>
+        )}
+        <figcaption>
+          {ok ? t("image.bmode") : t("image.plain")} · <bdi>{image.input_name ?? ""}</bdi>
+        </figcaption>
+      </figure>
+      {ok && (
+        <div className="card-section">
           <details className="details">
-            <summary>Details</summary>
-            <p>Model: {image.model_details}</p>
+            <summary>{t("image.details")}</summary>
             <p>
-              <Link to="/about">About the model: training data, results and known limits</Link>
+              {t("image.model", { details: "" })}
+              <bdi>{image.model_details}</bdi>
+            </p>
+            <p>
+              <Link to="/about">{t("image.aboutLink")}</Link>
             </p>
           </details>
-        )}
-      </div>
+        </div>
+      )}
     </section>
   );
 }

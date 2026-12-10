@@ -156,7 +156,7 @@ div.center {
 .nav {
   display: flex;
   gap: 1.25rem;
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .nav a {
   color: var(--text);
@@ -177,8 +177,8 @@ div.center {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding-left: 1rem;
-  border-left: 1px solid var(--border);
+  padding-inline-start: 1rem;
+  border-inline-start: 1px solid var(--border);
 }
 .disclaimer {
   display: flex;
@@ -340,7 +340,7 @@ form label {
   color: var(--flag-text);
 }
 .banner-link {
-  margin-left: auto;
+  margin-inline-start: auto;
   font: inherit;
   font-weight: 600;
   color: var(--flag-text);
@@ -431,7 +431,7 @@ form label {
   border-style: solid;
   background: #0b1220;
 }
-.dropzone.filled .muted {
+.dropzone.filled .small {
   color: #cbd5e1;
 }
 .dropzone img {
@@ -715,7 +715,7 @@ form label {
 }
 .about-card ul {
   margin: 0 0 0.8rem;
-  padding-left: 1.1rem;
+  padding-inline-start: 1.1rem;
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
@@ -739,7 +739,7 @@ form label {
 }
 .data-table th,
 .data-table td {
-  text-align: left;
+  text-align: start;
   padding: 0.5rem 0.6rem;
   border-bottom: 1px solid var(--border);
 }
@@ -798,7 +798,7 @@ form label {
   margin-top: 1.25rem;
 }
 .auth-side ul {
-  padding-left: 1.1rem;
+  padding-inline-start: 1.1rem;
   color: var(--text-2);
   display: flex;
   flex-direction: column;
@@ -862,13 +862,13 @@ form label {
   .nav {
     order: 3;
     flex: 1 0 100%;
-    margin-left: 0;
+    margin-inline-start: 0;
     overflow-x: auto;
   }
   .account {
-    margin-left: auto;
-    border-left: none;
-    padding-left: 0;
+    margin-inline-start: auto;
+    border-inline-start: none;
+    padding-inline-start: 0;
   }
   .hide-sm {
     display: none;
@@ -897,4 +897,245 @@ form label {
   .filters {
     flex-direction: column;
   }
+}
+
+/* ── Arabic and right-to-left ─────────────────────────────── */
+:root:lang(ar) {
+  font-family: "IBM Plex Sans Arabic", "Inter Variable", Inter, system-ui, sans-serif;
+  line-height: 1.7;
+}
+:lang(ar) .section-label,
+:lang(ar) .data-table th {
+  letter-spacing: 0;
+  text-transform: none;
+}
+:lang(ar) h1 {
+  letter-spacing: 0;
+}
+/* Report text, file names and codes keep their own (left-to-right) direction and font. */
+[dir="rtl"] .report-text,
+[dir="rtl"] textarea[dir="ltr"] {
+  font-family: "Inter Variable", Inter, system-ui, sans-serif;
+  text-align: left;
+}
+.lang-switch {
+  font-family: "IBM Plex Sans Arabic", "Inter Variable", Inter, system-ui, sans-serif;
+}
+
+/* ── Upload, camera and image checks ──────────────────────── */
+.upload-actions {
+  margin-top: 0.1rem;
+}
+.upload-actions .btn svg {
+  flex: none;
+}
+.hint-line {
+  margin: 0;
+}
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(15 23 42 / 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  z-index: 50;
+}
+.dialog {
+  width: min(640px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.dialog h2 {
+  margin: 0;
+}
+.camera-view {
+  position: relative;
+  background: #000;
+  border-radius: 8px;
+  overflow: hidden;
+  aspect-ratio: 4 / 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.camera-view video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.camera-status {
+  position: absolute;
+  color: #e2e8f0;
+  font-size: 14px;
+  padding: 1rem;
+  text-align: center;
+}
+.checks {
+  border-top: 1px solid var(--border);
+  padding-top: 0.8rem;
+  margin-top: 0.2rem;
+}
+.checks-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.checks-head h3 {
+  margin: 0 0 0.5rem;
+}
+.check-list {
+  list-style: none;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.check-row {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  padding: 0.5rem 0.65rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  font-size: 14px;
+}
+.check-row.warn,
+.check-row.fail {
+  background: var(--flag-bg);
+  border-color: var(--flag-border);
+  color: var(--flag-text);
+}
+.check-row.manual {
+  background: var(--info-bg);
+  color: var(--info-text);
+}
+.check-icon {
+  flex: none;
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 2px;
+  color: var(--text-2);
+}
+.check-row.warn .check-icon,
+.check-row.fail .check-icon {
+  color: var(--flag-text);
+}
+.check-body {
+  flex: 1;
+  min-width: 0;
+}
+.check-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.check-status {
+  font-size: 12px;
+  font-weight: 600;
+}
+.check-row.pass .check-status,
+.check-row.pending .check-status {
+  color: var(--text-2);
+  font-weight: 500;
+}
+.check-msg {
+  margin: 0.15rem 0 0;
+  font-size: 13px;
+}
+.liver-confirm {
+  margin-top: 0.5rem;
+  padding: 0.5rem 0.6rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+}
+.spinner.small {
+  width: 14px;
+  height: 14px;
+  border-width: 2px;
+}
+
+/* ── Zoom and pan ─────────────────────────────────────────── */
+.zoom-frame {
+  position: relative;
+  overflow: hidden;
+  background: #000;
+  aspect-ratio: 4 / 3;
+  touch-action: none;
+  cursor: zoom-in;
+  user-select: none;
+}
+.zoom-frame.zoomed {
+  cursor: grab;
+}
+.zoom-frame.zoomed:active {
+  cursor: grabbing;
+}
+.zoom-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+.zoom-frame:focus-visible {
+  box-shadow: inset 0 0 0 3px rgb(29 78 216 / 0.6);
+  border-radius: 0;
+}
+.zoom-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.45rem 1.1rem 0;
+}
+.zoom-btn {
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  min-width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  cursor: pointer;
+}
+.zoom-btn.wide {
+  font-size: 13px;
+  padding: 0 0.7rem;
+  margin-inline-start: auto;
+}
+.zoom-btn:disabled {
+  color: #94a3b8;
+  cursor: default;
+}
+.zoom-level {
+  font-size: 13px;
+  min-width: 3.2rem;
+  text-align: center;
+  color: var(--text-2);
+}
+.zoom-hint {
+  font-size: 12px;
+  color: var(--text-2);
+  padding: 0.3rem 1.1rem 0;
+  margin: 0;
+}
+.result-section {
+  border-bottom: 1px solid var(--border);
+}
+.version-row {
+  display: contents;
 }

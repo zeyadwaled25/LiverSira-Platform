@@ -52,5 +52,9 @@ export default function ReportText({ text, highlights }: { text: string; highlig
     cursor = p.end;
   });
   parts.push(text.slice(cursor));
-  return <p className="report-text">{parts}</p>;
+  return (
+    <p className="report-text" dir="ltr" lang="en">
+      {parts}
+    </p>
+  );
 }

@@ -1,40 +1,60 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "../auth";
+import { useI18n } from "../i18n";
 import { WarningIcon } from "./Icons";
 import Logo from "./Logo";
 
 export function Disclaimer() {
+  const { t } = useI18n();
   return (
     <div className="disclaimer" role="note">
       <WarningIcon />
       <span>
-        <strong>Research model — not a diagnosis.</strong> Do not use it to confirm or rule out HCC.
+        <strong>{t("disclaimer.strong")}</strong> {t("disclaimer.rest")}
       </span>
     </div>
   );
 }
 
+export function LanguageSwitch() {
+  const { lang, setLang, t } = useI18n();
+  const next = lang === "ar" ? "en" : "ar";
+  return (
+    <button
+      type="button"
+      className="btn ghost small lang-switch"
+      lang={next}
+      aria-label={t("lang.switchLabel")}
+      onClick={() => setLang(next)}
+    >
+      {t("lang.switch")}
+    </button>
+  );
+}
+
 export default function Layout() {
   const { user, signOut } = useAuth();
+  const { t } = useI18n();
   return (
     <div className="shell">
       <header className="topbar">
         <NavLink to="/" className="brand">
           <Logo />
-          <span>LiverSira AI</span>
+          <span dir="ltr">LiverSira AI</span>
         </NavLink>
-        <span className="badge">Research prototype</span>
-        <nav className="nav" aria-label="Main">
+        <span className="badge">{t("app.badge")}</span>
+        <nav className="nav" aria-label={t("nav.main")}>
           <NavLink to="/" end>
-            New case
+            {t("nav.new")}
           </NavLink>
-          <NavLink to="/history">History</NavLink>
-          <NavLink to="/about">About the model</NavLink>
+          <NavLink to="/history">{t("nav.history")}</NavLink>
+          <NavLink to="/about">{t("nav.about")}</NavLink>
         </nav>
         <div className="account">
+          <LanguageSwitch />
           <span className="muted small hide-sm">{user?.full_name}</span>
           <button type="button" className="btn ghost small" onClick={signOut}>
-            Sign out
+            {t("auth.signOut")}
           </button>
         </div>
       </header>

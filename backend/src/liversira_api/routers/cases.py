@@ -16,11 +16,21 @@ from liversira_api.models import Case
 from liversira_api.routers.predictions import read_image, read_upload
 from liversira_api.schemas import CaseOut, CasePage
 from liversira_api.services import ModelUnavailable
+from liversira_api.validation import validate_image
 
 router = APIRouter(prefix="/api/cases", tags=["cases"])
 
 CASE_FORMATS = {"PNG": "image/png", "JPEG": "image/jpeg"}
 WRONG_FILE = "This file could not be used. Upload a JPG or PNG image."
+
+
+@router.post("/validate", responses={413: {"description": "File too large"}})
+def validate(user: UserDep, settings: SettingsDep,
+             image: Annotated[UploadFile, File(description="The image to check (JPG or PNG)")]) -> dict:
+    """Check an image before analysis: file, size, Doppler/CEUS colour (refused), and heuristic
+    checks for blur, exposure and an ultrasound-like frame (warnings). Nothing is stored. The
+    ``liver`` check is ``manual``: no model here checks which organ is shown."""
+    return validate_image(read_upload(image, settings.max_upload_mb))
 
 
 def case_out(row: Case) -> dict:
@@ -35,11 +45,16 @@ def create_case(user: UserDep, db: DbDep, models: ModelsDep, settings: SettingsD
                 report_text: Annotated[str | None, Form(description="The radiology report text, if any")] = None,
                 same_exam: Annotated[bool, Form(description="The user confirmed the image and report are from "
                                                            "the same examination")] = False) -> dict:
-    """Analyse a case and save it. The report is optional; without ``same_exam`` the image and report
+    """Analyse a case and save it. The image must pass the checks of ``/validate`` (422 otherwise).
+    The report is optional; without ``same_exam`` the image and report
     results are not compared. If only the report reader is missing, the case is still analysed and
     its report part says so (status ``unavailable``)."""
     data = read_upload(image, settings.max_upload_mb)
     picture = read_image(data, set(CASE_FORMATS), WRONG_FILE)
+    # The same checks as /validate: an image they refuse never reaches the model.
+    failed = [c for c in validate_image(data)["checks"] if c["status"] == "fail"]
+    if failed:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, failed[0]["message"])
     report_text = report_text if report_text and report_text.strip() else None
     if report_text is not None and len(report_text) > settings.max_report_chars:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,

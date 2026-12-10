@@ -6,6 +6,8 @@ import FlagBanner from "./FlagBanner";
 import ImageCard from "./ImageCard";
 import ReportCard from "./ReportCard";
 import ReportText from "./ReportText";
+import ZoomableImage from "./ZoomableImage";
+import { I18nProvider, type Lang } from "../i18n";
 
 // The design's test cases (C1-C6), as the API returns them.
 const C1 =
@@ -68,7 +70,12 @@ const countFlag: CaseFlag = {
   pipeline_code: "unquantified_count_from_c3",
 };
 
-const renderIn = (ui: ReactElement) => render(<MemoryRouter>{ui}</MemoryRouter>);
+const renderIn = (ui: ReactElement, lang: Lang = "en") =>
+  render(
+    <I18nProvider lang={lang}>
+      <MemoryRouter>{ui}</MemoryRouter>
+    </I18nProvider>,
+  );
 
 test("report text: headings in bold, evidence highlighted, bad spans skipped", () => {
   const { container } = render(
@@ -91,9 +98,11 @@ test("C1: no flags, confirmed examination, count quoted from the report", () => 
   expect(screen.getByRole("status")).toHaveTextContent(
     "No review flags for this case. Image and report were confirmed as the same examination.",
   );
-  renderIn(<ReportCard data={data} onAddReport={() => {}} />);
+  const { container } = renderIn(<ReportCard data={data} onAddReport={() => {}} />);
   expect(screen.getByText("Inferred from the whole report — read the report text")).toBeInTheDocument();
-  expect(screen.getByText(/From report: “A single 2.8 cm hypoechoic lesion”/)).toHaveTextContent("highlighted above");
+  expect(container.querySelector(".quote")).toHaveTextContent(
+    "From report: “A single 2.8 cm hypoechoic lesion” · highlighted above",
+  );
 });
 
 test("C1: the image result names the class and shows no score", () => {
@@ -116,9 +125,9 @@ test("C2: one field flag names the field and links to it", () => {
   expect(screen.getByRole("status")).toHaveTextContent("1 review flag: Number of lesions");
   fireEvent.click(screen.getByText("Go to field"));
   expect(reveal).toHaveBeenCalledWith("lesion_count");
-  renderIn(<ReportCard data={data} onAddReport={() => {}} />);
+  const { container } = renderIn(<ReportCard data={data} onAddReport={() => {}} />);
   expect(screen.getByText("Not stated in the report")).toBeInTheDocument();
-  expect(screen.getByText("Pipeline flag: unquantified_count_from_c3")).toBeInTheDocument();
+  expect(container.querySelector(".flag-code")).toHaveTextContent("Pipeline flag: unquantified_count_from_c3");
 });
 
 test("C4: the image-report mismatch flag is spelled out", () => {
@@ -187,6 +196,38 @@ test("C6: not mentioned shows the note and no count", () => {
 test("an unavailable report reader keeps the text and says it was not analysed", () => {
   const data = makeCase({ report: { status: "unavailable", text: C1, detail: "The report reader is not available." } });
   renderIn(<ReportCard data={data} onAddReport={() => {}} />);
-  expect(screen.getByText("The report reader is not available.")).toBeInTheDocument();
+  expect(screen.getByText(/report reader is not available on this server/)).toBeInTheDocument();
   expect(screen.queryByText("Lesion mentioned")).not.toBeInTheDocument();
+});
+
+test("the image result comes before the image", () => {
+  const { container } = renderIn(<ImageCard image={makeCase().image} src="blob:x" onAnotherImage={() => {}} />);
+  const result = container.querySelector(".result-line")!;
+  const image = container.querySelector(".zoom-frame")!;
+  expect(result.compareDocumentPosition(image) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("zoom controls zoom in, out and back to fit", () => {
+  renderIn(<ZoomableImage src="blob:x" alt="scan" />);
+  expect(screen.getByText("100%")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Zoom out" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+  expect(screen.getByText("150%")).toBeInTheDocument();
+  fireEvent.keyDown(screen.getByRole("img", { name: /scan/ }), { key: "+" });
+  expect(screen.getByText("225%")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Fit image" }));
+  expect(screen.getByText("100%")).toBeInTheDocument();
+  expect(screen.getByText(/Scroll or pinch to zoom/)).toBeInTheDocument();
+});
+
+test("Arabic: right-to-left page, translated fields, report text kept left-to-right", () => {
+  const data = makeCase({ flags: [countFlag] });
+  const { container } = renderIn(<ReportCard data={data} onAddReport={() => {}} />, "ar");
+  expect(document.documentElement.dir).toBe("rtl");
+  expect(document.documentElement.lang).toBe("ar");
+  expect(screen.getByText("عدد الآفات")).toBeInTheDocument();
+  expect(screen.getByText("مستنتج من التقرير كاملًا — اقرأ نص التقرير")).toBeInTheDocument();
+  expect(container.querySelector(".report-text")).toHaveAttribute("dir", "ltr");
+  renderIn(<FlagBanner data={data} />, "ar");
+  expect(screen.getByRole("status")).toHaveTextContent("تنبيه مراجعة واحد: عدد الآفات");
 });
