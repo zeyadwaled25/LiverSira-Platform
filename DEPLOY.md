@@ -90,14 +90,39 @@ Build it from a checkout whose `ml/` checkpoints are pulled from Git LFS.
 
 ## Database migrations
 
-The app runs `alembic upgrade head` before it starts. After changing
-`backend/src/liversira_api/models.py`:
+The schema is managed by Alembic (`backend/migrations/versions/`). `0001` is the baseline: the
+tables the live Neon database has had since the first deploy. Every start, on the Space and in the
+Docker image, runs `python -m liversira_api.migrate` before the API, which
+
+- applies every pending migration in **one transaction**: on PostgreSQL a migration that fails
+  changes nothing, the start stops with the error in the Space's **Logs**, and the data is as it was;
+- holds a PostgreSQL **lock** while it does, so two starts at once never migrate together (it works
+  with Neon's pooled connection strings too);
+- **adopts** a database made before migrations existed (by `create_all`): if its tables are exactly
+  those of `0001`, it records `0001` as done and keeps every row; any other unknown schema stops the
+  start instead of guessing.
+
+In production the API also refuses to start on a database that is not at the newest migration, and
+it never creates tables itself (in development it still does, for a quick local SQLite database).
+
+### Changing the schema
+
+After changing `backend/src/liversira_api/models.py`:
 
 ```bash
 cd backend
 alembic revision --autogenerate -m "what changed"      # review the new file in migrations/versions/
-alembic upgrade head
+alembic upgrade head                                   # your local database
+pytest tests/test_deploy.py                            # CI runs it on PostgreSQL too
 ```
 
-A test fails if the models and the migrations disagree. A local SQLite database made before
-migrations existed (by `create_all`) can be marked as up to date with `alembic stamp head`.
+The tests fail if the models and the migrations disagree, or if a migration cannot be undone and
+applied again (`downgrade`). Merging to `main` deploys it, and the Space migrates Neon as it starts.
+
+Keep a migration safe for the data already there: add a column as nullable or with a
+`server_default`, and copy data before dropping or renaming anything. Before a migration that drops
+or rewrites data, make a backup branch in Neon (**Branches → Create branch** from `main`): it is an
+instant copy, and the free plan allows it.
+
+`python -m liversira_api.migrate` reads `LIVERSIRA_DATABASE_URL` and can be run by hand, from
+anywhere the backend is installed, to migrate a database before a deploy.

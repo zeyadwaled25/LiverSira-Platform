@@ -20,13 +20,24 @@ def database_url() -> str:
         "LIVERSIRA_DATABASE_URL", "sqlite:///./liversira.db")
 
 
+def configure_and_run(connection) -> None:
+    context.configure(connection=connection, target_metadata=Base.metadata,
+                      render_as_batch=connection.dialect.name == "sqlite", compare_type=True)
+    # All pending migrations in one transaction: on PostgreSQL a failure leaves nothing half done.
+    with context.begin_transaction():
+        context.run_migrations()
+
+
 def run_migrations() -> None:
+    # liversira_api.migrate (the deploy) passes its own connection, already in a transaction and
+    # holding the migration lock; the transaction is committed there.
+    connection = config.attributes.get("connection")
+    if connection is not None:
+        configure_and_run(connection)
+        return
     engine = make_engine(database_url())
     with engine.connect() as connection:
-        context.configure(connection=connection, target_metadata=Base.metadata,
-                          render_as_batch=connection.dialect.name == "sqlite", compare_type=True)
-        with context.begin_transaction():
-            context.run_migrations()
+        configure_and_run(connection)
     engine.dispose()
 
 

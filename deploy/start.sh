@@ -9,7 +9,7 @@ if [ -z "${LIVERSIRA_DATABASE_URL:-}" ]; then
          "accounts and cases are lost when it restarts." >&2
 fi
 
-alembic upgrade head
+python -m liversira_api.migrate
 # One worker: each worker would load its own copy of the models.
 exec uvicorn liversira_api.main:app --host 0.0.0.0 --port "${PORT:-7860}" \
     --proxy-headers --forwarded-allow-ips "*"

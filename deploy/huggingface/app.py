@@ -62,10 +62,10 @@ def main() -> None:
         print("WARNING: LIVERSIRA_DATABASE_URL is not set. Using SQLite inside the Space: accounts and cases "
               "are lost when it restarts.", file=sys.stderr, flush=True)
 
-    from alembic import command
-    from alembic.config import Config
+    # One transaction under a lock; adopts a database made before migrations (liversira_api.migrate).
+    from liversira_api.migrate import upgrade_database
 
-    command.upgrade(Config(str(bundle / "backend" / "alembic.ini")), "head")
+    upgrade_database(os.environ["LIVERSIRA_DATABASE_URL"])
 
     import uvicorn
     from liversira_api.main import create_app

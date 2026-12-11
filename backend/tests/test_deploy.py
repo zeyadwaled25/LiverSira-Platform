@@ -12,9 +12,10 @@ from alembic.autogenerate import compare_metadata  # noqa: E402
 from alembic.config import Config  # noqa: E402
 from alembic.migration import MigrationContext  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
-from sqlalchemy import inspect  # noqa: E402
+from alembic.script import ScriptDirectory  # noqa: E402
+from sqlalchemy import inspect, text  # noqa: E402
 
-from liversira_api import models  # noqa: E402, F401
+from liversira_api import migrate, models  # noqa: E402, F401
 from liversira_api.config import Settings, load_settings  # noqa: E402
 from liversira_api.db import Base, make_engine  # noqa: E402
 from liversira_api.main import create_app  # noqa: E402
@@ -63,6 +64,118 @@ def test_the_api_starts_on_a_migrated_database(database_url):
         app.state.database.engine.dispose()
     finally:
         command.downgrade(config, "base")
+
+
+def test_every_migration_upgrades_downgrades_and_upgrades_again(database_url):
+    # Each revision, one at a time: its downgrade undoes it cleanly, and it can be applied again.
+    config = alembic_config(database_url)
+    revisions = list(reversed(list(ScriptDirectory.from_config(config).walk_revisions())))
+    try:
+        for revision in revisions:
+            command.upgrade(config, revision.revision)
+            command.downgrade(config, revision.down_revision or "base")
+            command.upgrade(config, revision.revision)
+    finally:
+        command.downgrade(config, "base")
+
+
+def test_the_baseline_matches_the_first_migration(database_url):
+    # migrate.BASELINE_TABLES must describe exactly what 0001 creates, or adopting would be wrong.
+    config = alembic_config(database_url)
+    command.upgrade(config, migrate.BASELINE)
+    engine = make_engine(database_url)
+    try:
+        found = {name: {c["name"] for c in inspect(engine).get_columns(name)} for name in migrate.BASELINE_TABLES}
+        assert found == migrate.BASELINE_TABLES
+    finally:
+        engine.dispose()
+        command.downgrade(config, "base")
+
+
+def version_of(url: str) -> str | None:
+    engine = make_engine(url)
+    try:
+        with engine.connect() as connection:
+            return migrate.current_revision(connection)
+    finally:
+        engine.dispose()
+
+
+def test_upgrade_database_creates_an_empty_database_and_is_idempotent(database_url):
+    try:
+        assert migrate.upgrade_database(database_url) == migrate.head_revision()
+        assert migrate.upgrade_database(database_url) == migrate.head_revision()  # nothing to do the 2nd time
+        migrate.check_database_is_current(database_url)
+    finally:
+        command.downgrade(alembic_config(database_url), "base")
+
+
+def test_upgrade_database_keeps_the_data_of_a_database_at_an_older_revision(database_url):
+    # The deployed database: migrated before, with users and cases. A new deploy keeps every row.
+    config = alembic_config(database_url)
+    command.upgrade(config, migrate.BASELINE)
+    engine = make_engine(database_url)
+    try:
+        with engine.begin() as connection:
+            connection.execute(text("INSERT INTO users (email, full_name, password_hash, created_at) "
+                                    "VALUES ('kept@example.com', 'K', 'x', CURRENT_TIMESTAMP)"))
+        migrate.upgrade_database(database_url)
+        assert version_of(database_url) == migrate.head_revision()
+        with engine.connect() as connection:
+            assert connection.execute(text("SELECT email FROM users")).scalars().all() == ["kept@example.com"]
+    finally:
+        engine.dispose()
+        command.downgrade(config, "base")
+
+
+def test_upgrade_database_adopts_tables_made_before_migrations(database_url):
+    # Tables made by create_all (no alembic_version), as the first migration made them, with a user.
+    config = alembic_config(database_url)
+    command.upgrade(config, migrate.BASELINE)
+    engine = make_engine(database_url)
+    try:
+        with engine.begin() as connection:
+            connection.execute(text("DROP TABLE alembic_version"))
+            connection.execute(text("INSERT INTO users (email, full_name, password_hash, created_at) "
+                                    "VALUES ('old@example.com', 'O', 'x', CURRENT_TIMESTAMP)"))
+        assert version_of(database_url) is None
+        migrate.upgrade_database(database_url)
+        assert version_of(database_url) == migrate.head_revision()
+        with engine.connect() as connection:
+            assert connection.execute(text("SELECT email FROM users")).scalars().all() == ["old@example.com"]
+    finally:
+        engine.dispose()
+        command.downgrade(config, "base")
+
+
+def test_upgrade_database_refuses_an_unknown_unversioned_schema(database_url):
+    engine = make_engine(database_url)
+    try:
+        with engine.begin() as connection:
+            connection.execute(text("CREATE TABLE users (id INTEGER PRIMARY KEY, name VARCHAR(10))"))
+        with pytest.raises(RuntimeError, match="no migration history"):
+            migrate.upgrade_database(database_url)
+        assert {c["name"] for c in inspect(engine).get_columns("users")} == {"id", "name"}  # untouched
+        assert not {"cases", "predictions"} & set(inspect(engine).get_table_names())
+    finally:
+        with engine.begin() as connection:
+            connection.execute(text("DROP TABLE users"))
+        engine.dispose()
+
+
+def test_production_refuses_to_start_on_a_database_that_is_not_migrated(database_url):
+    settings = Settings(environment="production", database_url=database_url, jwt_secret=SECRET)
+    with pytest.raises(RuntimeError, match="liversira_api.migrate"):
+        create_app(settings, models=object())
+    assert "users" not in inspect(make_engine(database_url)).get_table_names()  # no create_all in production
+    migrate.upgrade_database(database_url)
+    try:
+        app = create_app(settings, models=object())
+        with TestClient(app) as client:
+            assert client.get("/api/health").json() == {"status": "ok"}
+        app.state.database.engine.dispose()
+    finally:
+        command.downgrade(alembic_config(database_url), "base")
 
 
 @pytest.fixture
