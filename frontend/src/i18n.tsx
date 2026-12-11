@@ -121,11 +121,15 @@ const en = {
     "Colour found in the image: this looks like a Doppler or CEUS image. The model accepts B-mode (grey-scale) images only.",
   "check.sharpness.pass": "No strong blur found.",
   "check.sharpness.warn": "The image looks blurred or smoothed. Use the original saved image if you can.",
+  "check.sharpness.fail":
+    "The image is too blurred for the model. Upload the original saved frame, not a photo of the screen or a resized copy.",
   "check.exposure.pass": "Brightness and contrast look usable.",
   "check.exposure.warn": "The image is very dark, very bright or has little contrast.",
   "check.layout.pass": "Looks like an ultrasound frame. This check cannot tell ultrasound from CT or MRI for certain.",
   "check.layout.warn":
-    "This may not be an ultrasound image (no dark background around the scan, large white areas, or two images side by side). It may be CT, MRI, X-ray, a photo or a cropped image.",
+    "The frame looks zoomed or cropped (no scan background in the corners), or shows two images side by side. Upload the whole single B-mode frame if you can. It may also not be ultrasound.",
+  "check.layout.fail":
+    "This does not look like a B-mode ultrasound frame: it has large smooth or white areas, as a photo, document, screenshot or X-ray has. Upload the scan itself.",
   "check.liver.manual": "No model here checks which organ is shown.",
   "check.liver.confirm": "I confirm this image shows the liver",
 
@@ -357,12 +361,16 @@ const ar: Record<Key, string> = {
   "check.colour.fail": "توجد ألوان في الصورة، فهي تبدو صورة Doppler أو CEUS. النموذج يقبل صور B-mode الرمادية فقط.",
   "check.sharpness.pass": "لا يوجد تشويش واضح.",
   "check.sharpness.warn": "تبدو الصورة مشوشة أو غير حادة. استخدم الصورة الأصلية المحفوظة إن أمكن.",
+  "check.sharpness.fail":
+    "الصورة مشوشة جدًا ولا يمكن للنموذج تحليلها. ارفع الإطار الأصلي المحفوظ، وليس صورة للشاشة أو نسخة مصغّرة.",
   "check.exposure.pass": "الإضاءة والتباين مناسبان.",
   "check.exposure.warn": "الصورة شديدة الإظلام أو شديدة السطوع، أو تباينها ضعيف.",
   "check.layout.pass":
     "تبدو إطار ألتراساوند. هذا الفحص لا يستطيع التمييز بين الألتراساوند والأشعة المقطعية أو الرنين بشكل مؤكد.",
   "check.layout.warn":
-    "قد لا تكون هذه صورة ألتراساوند (لا توجد خلفية داكنة حول منطقة المسح، أو توجد مساحات بيضاء كبيرة، أو صورتان متجاورتان). قد تكون أشعة مقطعية أو رنينًا أو أشعة سينية أو صورة فوتوغرافية أو صورة مقصوصة.",
+    "يبدو الإطار مكبَّرًا أو مقصوصًا (لا توجد خلفية المسح في الأركان)، أو توجد صورتان متجاورتان. ارفع إطار B-mode كاملًا وواحدًا إن أمكن. وقد لا تكون الصورة ألتراساوند أصلًا.",
+  "check.layout.fail":
+    "لا تبدو هذه صورة ألتراساوند B-mode: فيها مساحات ملساء أو بيضاء كبيرة كما في الصور الفوتوغرافية أو المستندات أو لقطات الشاشة أو الأشعة السينية. ارفع صورة المسح نفسها.",
   "check.liver.manual": "لا يوجد هنا نموذج يتحقق من العضو الظاهر في الصورة.",
   "check.liver.confirm": "أؤكد أن هذه الصورة تُظهر الكبد",
 

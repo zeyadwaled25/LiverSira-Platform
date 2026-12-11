@@ -107,13 +107,15 @@ has `status` (`pass`, `warn`, `fail`, `manual`) and `heuristic` (true when it is
 | `file` | yes | A readable JPG or PNG |
 | `resolution` | yes, under 128 px | Warns under 224 px (the model's input size) |
 | `colour` | yes | The image model's own rule: more than 0.5% of pixels with channel spread ≥ 60 is Doppler or colour CEUS |
-| `sharpness` | no (heuristic) | Variance of the Laplacian on the 512 px grey image |
+| `sharpness` | yes, when very blurred (heuristic) | Variance of the Laplacian on the 512 px grey image: the lower of the whole image's and the tissue's alone, with overlay text and calipers clipped. Refused under 12, warned under 25 |
 | `exposure` | no (heuristic) | Brightness and contrast of the imaged area |
-| `layout` | no (heuristic) | Dark background around the scan, no large white areas, no side-by-side panels. Catches photos, documents and cropped frames; it cannot reliably tell ultrasound from CT or MRI |
+| `layout` | yes, for photos and documents (heuristic) | B-mode tissue is speckled everywhere: large smooth bright areas (over 8% of the image) or white areas (over 12%) are refused. No scan background in the corners (zoomed or cropped) and side-by-side panels only warn. It cannot reliably tell ultrasound from CT or MRI |
 | `liver` | — | `manual`: no model here checks the organ, so the web app asks the user to confirm it |
 
-The heuristic thresholds were set on synthetic frames, not tuned on SMC-LUD images, which is why
-they only warn.
+The heuristic thresholds were tuned on the 5,385 SMC-LUD frames: 1 B-mode frame is refused by
+them and 1.3% get a warning, while 89% of frames blurred by 2 px and every frame blurred by 3 px
+are refused. [docs/image-checks-calibration.md](docs/image-checks-calibration.md) has the numbers,
+and `backend/scripts/calibrate_image_checks.py` measures them again.
 
 ## Stored data
 

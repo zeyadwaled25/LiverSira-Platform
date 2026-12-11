@@ -322,16 +322,55 @@ def test_validate_refuses_doppler_colour_and_warns_on_blur_and_non_ultrasound():
     post = lambda data: client.post("/api/cases/validate", files={"image": ("a.png", data, "image/png")}).json()  # noqa: E731
     doppler = post(scan_bytes(color=(220, 30, 30)))
     assert doppler["ok"] is False and check(doppler, "colour")["status"] == "fail"
+    soft = post(scan_bytes(blur=1.5))
+    assert soft["ok"] is True and check(soft, "sharpness")["status"] == "warn"
     blurred = post(scan_bytes(blur=3))
-    assert blurred["ok"] is True and check(blurred, "sharpness")["status"] == "warn"
+    assert blurred["ok"] is False and check(blurred, "sharpness")["status"] == "fail"
+    assert check(blurred, "layout")["status"] != "fail"  # refused for the blur only
     photo = io.BytesIO()
     Image.new("RGB", (600, 400), (200, 200, 200)).save(photo, format="PNG")
-    flat = post(photo.getvalue())
-    assert flat["ok"] is True and check(flat, "layout")["status"] == "warn"
+    flat = post(photo.getvalue())  # no detail at all: refused as blurred
+    assert flat["ok"] is False and check(flat, "sharpness")["status"] == "fail"
     assert post(b"not an image")["checks"][0]["status"] == "fail"
     tiny = io.BytesIO()
     Image.new("RGB", (100, 80)).save(tiny, format="PNG")
     assert check(post(tiny.getvalue()), "resolution")["status"] == "fail"
+
+
+def test_sharp_annotations_do_not_hide_a_blurred_scan():
+    from PIL import ImageDraw
+
+    client = client_for()
+    frame = Image.open(io.BytesIO(scan_bytes(blur=3)))
+    draw = ImageDraw.Draw(frame)
+    for y in range(10, 470, 14):
+        draw.text((4, y), "GN 52  DR 66", fill=(255, 255, 255))  # scanner text in the margin
+    for y in range(200, 420, 40):
+        draw.text((260, y), "+  2.8 cm", fill=(255, 255, 255))  # calipers over the tissue
+    buf = io.BytesIO()
+    frame.save(buf, format="PNG")
+    body = client.post("/api/cases/validate", files={"image": ("a.png", buf.getvalue(), "image/png")}).json()
+    assert body["ok"] is False and check(body, "sharpness")["status"] == "fail"
+
+
+def test_validate_refuses_a_document_and_warns_on_a_cropped_frame():
+    from PIL import ImageDraw
+
+    client = client_for()
+    post = lambda data: client.post("/api/cases/validate", files={"image": ("a.png", data, "image/png")}).json()  # noqa: E731
+    page = Image.new("L", (600, 800), 245)
+    for y in range(40, 760, 24):
+        ImageDraw.Draw(page).text((40, y), "Liver: a 2.8 cm hypoechoic lesion in segment VI.", fill=20)
+    buf = io.BytesIO()
+    page.save(buf, format="PNG")
+    document = post(buf.getvalue())
+    assert document["ok"] is False and check(document, "layout")["status"] == "fail"
+    # The middle of the fan only: tissue up to every edge, no scan background in the corners.
+    crop = Image.open(io.BytesIO(scan_bytes())).crop((250, 200, 390, 330)).resize((420, 390))
+    buf = io.BytesIO()
+    crop.save(buf, format="PNG")
+    cropped = post(buf.getvalue())
+    assert cropped["ok"] is True and check(cropped, "layout")["status"] == "warn"
 
 
 def test_a_case_with_a_refused_image_never_reaches_the_model():
