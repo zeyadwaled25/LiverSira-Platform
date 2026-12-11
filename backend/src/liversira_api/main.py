@@ -31,7 +31,14 @@ def create_app(settings: Settings | None = None, models: Models | None = None) -
     app = FastAPI(title="LiverSira AI API", version="0.1.0", description=DESCRIPTION)
     app.state.settings = settings
     app.state.database = Database(settings.database_url)
-    app.state.database.create_tables()
+    if settings.production:
+        # The schema belongs to the migrations (deploy/start.sh runs them before the API starts):
+        # never create tables behind their back, and refuse to run on a schema the code does not expect.
+        from liversira_api.migrate import check_database_is_current
+
+        check_database_is_current(settings.database_url)
+    else:
+        app.state.database.create_tables()
     app.state.models = models or ModelService(settings.ml_root, nlp_device=settings.nlp_device,
                                                  image_device=settings.image_device)
 
