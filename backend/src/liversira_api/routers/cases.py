@@ -5,6 +5,7 @@ signed-in user's history with its image, so it can be reviewed again; deleting i
 """
 
 import hashlib
+import logging
 from typing import Annotated
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, Response, UploadFile, status
@@ -19,9 +20,11 @@ from liversira_api.services import ModelUnavailable
 from liversira_api.validation import validate_image
 
 router = APIRouter(prefix="/api/cases", tags=["cases"])
+log = logging.getLogger(__name__)
 
 CASE_FORMATS = {"PNG": "image/png", "JPEG": "image/jpeg"}
 WRONG_FILE = "This file could not be used. Upload a JPG or PNG image."
+REPORT_FAILED = "The report reader failed on this report, so it was not analysed. Try again in a minute."
 
 
 @router.post("/validate", responses={413: {"description": "File too large"}})
@@ -65,13 +68,19 @@ def create_case(user: UserDep, db: DbDep, models: ModelsDep, settings: SettingsD
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, f"The image model is not available on this server: "
                                                                  f"{exc}")
     report_result = None
+    report_error = None
     if report_text is not None:
         try:
             report_result = models.analyze_report(report_text)
         except ModelUnavailable:
             pass  # the case's report part says it was not analysed; the reason is in GET /api/models
+        except Exception:
+            # A failure while reading this report (for example, the ClinicalBERT base checkpoint could
+            # not be downloaded) must not lose the image result: the case is saved without the report.
+            log.exception("the report reader failed on this report")
+            report_error = REPORT_FAILED
     name = (image.filename or "image")[:255]
-    content = build_case(image_result, name, report_text, report_result, same_exam)
+    content = build_case(image_result, name, report_text, report_result, same_exam, report_error)
     row = Case(
         user_id=user.id, image_name=name, image_type=CASE_FORMATS[picture.format],
         image_sha256=hashlib.sha256(data).hexdigest(), image_data=data, report_text=report_text,

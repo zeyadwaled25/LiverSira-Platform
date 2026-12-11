@@ -61,6 +61,25 @@ analysed. Without the release, the Space runs without report analysis, as in loc
 
 If the Space fails, its **Logs** tab (Build and Container) shows why. A missing secret is named there.
 
+## Before a presentation
+
+`deploy/seed_demo.py` fills a demo account with the MVP-1 design's test cases and loads the models,
+so nothing is slow in front of an audience. It touches only that account, and reads its password from
+`LIVERSIRA_DEMO_PASSWORD` or asks for it.
+
+```bash
+# once: four SMC-LUD test images the model gets right, named hcc-1, hcc-2, hemangioma-1, hemangioma-2
+python deploy/seed_demo.py https://<hf-user>-liversira.hf.space --email <demo e-mail> --create --images demo-images
+
+# 10 minutes before the presentation: wake the Space and load the image model, the report pipeline and
+# ClinicalBERT (the Space downloads its base checkpoint again after every restart)
+python deploy/seed_demo.py https://<hf-user>-liversira.hf.space --email <demo e-mail> --warm-only
+```
+
+It prints each case with the result it expected. `--reset` deletes the account's cases first (it asks).
+The report texts are in `deploy/demo/reports/`, with one more for adding a case live
+(`live-two-lesions.txt`).
+
 ## Run it locally
 
 With Docker, the same code and PostgreSQL:

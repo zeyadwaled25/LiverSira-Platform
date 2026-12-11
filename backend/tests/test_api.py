@@ -194,6 +194,18 @@ def test_missing_model_is_503_and_nothing_is_saved():
     assert client.get("/api/predictions", headers=headers).json()["total"] == 0
 
 
+def test_report_reader_failing_on_a_report_is_503_not_500():
+    class Failing(FakeModels):
+        def analyze_report(self, text):
+            raise OSError("We couldn't connect to 'https://huggingface.co' to load the files")
+
+    client = make_client(Failing())
+    headers = signup(client)
+    r = client.post("/api/predictions/report", headers=headers, json={"text": "Several small nodules."})
+    assert r.status_code == 503 and "report reader failed" in r.json()["detail"]
+    assert client.get("/api/predictions", headers=headers).json()["total"] == 0
+
+
 def test_image_explanation_flags_close_calls():
     assert any("less certain" in line for line in explain_image({"status": "ok", "p_hcc": 0.40, "threshold": 0.362,
                                                                  "decision": "HCC"}))
