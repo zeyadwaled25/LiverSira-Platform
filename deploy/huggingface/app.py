@@ -4,7 +4,8 @@ The Space is public, so it holds only this file, ``space.json`` and the pinned r
 start it downloads the code, the image model and the built web app from a *private* Hugging Face
 repository (``space.json``: repository and the exact revision this deploy uploaded), using the Space
 secret ``LIVERSIRA_BUNDLE_TOKEN``, brings the database up to date and runs the API, which also
-serves the web app, on port 7860. Gradio itself is not used: the SDK only provides the machine.
+serves the web app, on port 7860. Gradio itself is not used: the SDK only provides the machine, and
+``spaces.zero.ZeroGPUMiddleware`` does for this app what Gradio does for its own on ZeroGPU hardware.
 
 Space secrets: LIVERSIRA_BUNDLE_TOKEN (read access to the bundle), LIVERSIRA_DATABASE_URL (Neon),
 LIVERSIRA_JWT_SECRET (48 random characters). Generated and uploaded by make_space.py.
@@ -15,10 +16,23 @@ import os
 import sys
 from pathlib import Path
 
-# CPU only: the image model is small, and this keeps ZeroGPU's CUDA emulation away from it.
-os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
+# ZeroGPU: `spaces` must be imported before torch. It makes torch report a CUDA device that only
+# exists inside @spaces.GPU functions, so the models are told to use the CPU explicitly: the image
+# model is small, and visitors' GPU quota stays untouched.
+try:
+    import spaces
+except ImportError:  # not on Hugging Face
+    spaces = None
+
+os.environ.setdefault("LIVERSIRA_IMAGE_DEVICE", "cpu")
+os.environ.setdefault("LIVERSIRA_NLP_DEVICE", "cpu")
 
 HERE = Path(__file__).resolve().parent
+
+if spaces is not None:
+    @spaces.GPU
+    def gpu_placeholder() -> None:
+        """ZeroGPU starts only Spaces that declare a @spaces.GPU function. Never called."""
 
 
 def fetch_bundle() -> Path:
@@ -56,8 +70,15 @@ def main() -> None:
     import uvicorn
     from liversira_api.main import create_app
 
+    app = create_app()
+    if spaces is not None:
+        # Reports the app's start-up to ZeroGPU, as Gradio does for its own apps; without the report
+        # the Space stops with "No @spaces.GPU function detected during startup".
+        from spaces.zero import ZeroGPUMiddleware
+
+        app = ZeroGPUMiddleware(app)
     # One worker: each worker would load its own copy of the models.
-    uvicorn.run(create_app(), host="0.0.0.0", port=int(os.environ.get("PORT", "7860")),
+    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "7860")),
                 proxy_headers=True, forwarded_allow_ips="*")
 
 

@@ -101,6 +101,12 @@ def test_unknown_api_paths_stay_404_and_files_outside_dist_are_not_served(web_cl
     assert web_client.get("/docs").status_code == 200  # FastAPI's docs still win
 
 
+def test_image_device_setting():
+    # The Hugging Face Space sets "cpu": on ZeroGPU torch reports a CUDA device it cannot use outside @spaces.GPU.
+    assert load_settings({}).image_device is None
+    assert load_settings({"LIVERSIRA_IMAGE_DEVICE": "cpu"}).image_device == "cpu"
+
+
 def test_static_dir_setting():
     assert load_settings({}).static_dir is None
     assert load_settings({"LIVERSIRA_STATIC_DIR": "/app/web"}).static_dir == Path("/app/web")

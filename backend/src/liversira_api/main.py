@@ -32,7 +32,8 @@ def create_app(settings: Settings | None = None, models: Models | None = None) -
     app.state.settings = settings
     app.state.database = Database(settings.database_url)
     app.state.database.create_tables()
-    app.state.models = models or ModelService(settings.ml_root, nlp_device=settings.nlp_device)
+    app.state.models = models or ModelService(settings.ml_root, nlp_device=settings.nlp_device,
+                                                 image_device=settings.image_device)
 
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=False,
                        allow_methods=["GET", "POST", "DELETE"], allow_headers=["Authorization", "Content-Type"])
