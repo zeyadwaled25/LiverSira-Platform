@@ -66,3 +66,19 @@ jobs:
       - run: python3 deploy/smoke_test.py http://localhost:8000
       - if: failure()
         run: docker compose logs app
+
+  # The Hugging Face Space installs requirements.txt together with its own packages (gradio[mcp],
+  # spaces, torch<=2.13.0): check that pip can resolve them, as the Space's build will.
+  space:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          cmd=$(python deploy/huggingface/make_space.py --out build/hf --space-only | tail -1)
+          echo "$cmd"
+          eval "$cmd --dry-run --quiet"
