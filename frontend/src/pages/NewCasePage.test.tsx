@@ -64,7 +64,7 @@ test("analysis waits for the image checks and the liver confirmation", async () 
 
   await act(async () => finish(GOOD));
   expect(screen.getByText("Checks finished.")).toBeInTheDocument();
-  expect(screen.getByText(/It may be CT, MRI, X-ray/)).toBeInTheDocument();
+  expect(screen.getByText(/looks zoomed or cropped/)).toBeInTheDocument();
   expect(screen.getAllByText("Heuristic").length).toBeGreaterThan(0);
   expect(analyse()).toBeDisabled();
   fireEvent.click(screen.getByLabelText("I confirm this image shows the liver"));
