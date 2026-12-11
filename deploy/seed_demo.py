@@ -121,6 +121,12 @@ def seed(c: Client, folder: Path) -> bool:
         print(f"  {mark} case {number}: {what}")
         print(f"       image {path.name} -> {got_label} (expected {label}); report {report_status}; "
               f"{got_flags} flag(s) (expected {flags})")
+        for flag in case["flags"]:
+            print(f"       flag on {flag['field_name']}: {flag['message']}")
+        if got_label != label:
+            print(f"       the image model got {path.name} wrong: pick another {key.split('-')[0]} image")
+        elif not ok:
+            print(f"       the image is fine; the report part differed ({report_file})")
     return all_as_expected
 
 
@@ -153,7 +159,7 @@ def main() -> None:
     if seed(c, args.images):
         print("Done: every case came out as planned.")
     else:
-        print("Done, but a case did not come out as planned (WARN above): pick another image for it, "
+        print("Done, but a case did not come out as planned (WARN above). Fix what it names, "
               "then run again with --reset.")
 
 
