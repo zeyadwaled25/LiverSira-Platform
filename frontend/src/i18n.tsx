@@ -37,6 +37,9 @@ const en = {
   "auth.weak": "Use at least 8 characters, with a letter and a digit.",
   "auth.haveAccount": "Already have an account?",
   "auth.newHere": "New here?",
+  "auth.wrong": "Wrong e-mail or password.",
+  "auth.exists": "An account with this e-mail already exists. Sign in instead.",
+  "auth.badEmail": "Enter a valid e-mail address, for example name@example.com.",
 
   // new case
   "new.title": "New case",
@@ -275,6 +278,9 @@ const ar: Record<Key, string> = {
   "auth.weak": "استخدم 8 أحرف على الأقل، منها حرف ورقم.",
   "auth.haveAccount": "لديك حساب بالفعل؟",
   "auth.newHere": "مستخدم جديد؟",
+  "auth.wrong": "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+  "auth.exists": "يوجد حساب بهذا البريد الإلكتروني بالفعل. سجّل الدخول بدلًا من ذلك.",
+  "auth.badEmail": "أدخل بريدًا إلكترونيًا صحيحًا، مثل name@example.com.",
 
   "new.title": "حالة جديدة",
   "new.lead":

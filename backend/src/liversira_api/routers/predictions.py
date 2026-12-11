@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import logging
 import warnings
 from typing import Annotated, Literal
 
@@ -19,6 +20,7 @@ router = APIRouter(prefix="/api", tags=["predictions"])
 
 IMAGE_FORMATS = {"PNG", "JPEG", "BMP"}
 MAX_PIXELS = 40_000_000
+log = logging.getLogger(__name__)
 
 
 def _unavailable(exc: ModelUnavailable) -> HTTPException:
@@ -104,6 +106,11 @@ def analyze_report(body: ReportRequest, user: UserDep, db: DbDep, models: Models
         result = models.analyze_report(body.text)
     except ModelUnavailable as exc:
         raise _unavailable(exc)
+    except Exception:
+        # For example the ClinicalBERT base checkpoint could not be downloaded: say so, not "500".
+        log.exception("the report reader failed on this report")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
+                            "The report reader failed on this report. Try again in a minute.")
     if result["has_lesion"]:
         count = result["lesion_count"]
         summary = f"Lesion present, count {count}" if count is not None else "Lesion present, count unknown"

@@ -46,13 +46,15 @@ class Client:
     def json(self, method: str, path: str, payload: dict) -> tuple[int, dict | str, dict]:
         return self.request(method, path, json.dumps(payload).encode(), "application/json")
 
-    def multipart(self, path: str, fields: dict[str, str], file_field: str, file: Path):
+    def multipart(self, path: str, fields: dict[str, str], file_field: str, file: Path,
+                  upload_name: str | None = None):
         boundary = uuid.uuid4().hex
         parts = [f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
                  for k, v in fields.items()]
         kind = "image/png" if file.suffix.lower() == ".png" else "image/jpeg"
         parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{file_field}"; '
-                     f'filename="{file.name}"\r\nContent-Type: {kind}\r\n\r\n'.encode() + file.read_bytes() + b"\r\n")
+                     f'filename="{upload_name or file.name}"\r\nContent-Type: {kind}\r\n\r\n'.encode()
+                     + file.read_bytes() + b"\r\n")
         body = b"".join(parts) + f"--{boundary}--\r\n".encode()
         return self.request("POST", path, body, f"multipart/form-data; boundary={boundary}")
 

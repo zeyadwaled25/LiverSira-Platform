@@ -21,6 +21,14 @@ export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
 
   if (user) return <Navigate to={from} replace />;
 
+  // The API answers in English; show the common answers in the page's language.
+  function authError(e: ApiError): string {
+    if (!signup && e.status === 401) return t("auth.wrong");
+    if (signup && e.status === 409) return t("auth.exists");
+    if (e.status === 422 && /email/i.test(e.message)) return t("auth.badEmail");
+    return e.message;
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError(null);
@@ -34,7 +42,7 @@ export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
       signIn(response);
       navigate(from, { replace: true });
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : t("common.error"));
+      setError(e instanceof ApiError ? authError(e) : t("common.error"));
     } finally {
       setBusy(false);
     }
