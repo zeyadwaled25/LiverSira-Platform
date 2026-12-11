@@ -68,11 +68,13 @@ def _check_root(ml_root: Path) -> None:
                                 "or set LIVERSIRA_ML_ROOT)")
 
 
-def _load_cv(ml_root: Path):
+def _load_cv(ml_root: Path, device: str | None = None):
     _check_root(ml_root)
+    import torch
     from liversira_ai.cv.inference import Predictor
 
-    return Predictor.load(ml_root / "models" / "cv" / "square_layer4_rrc")
+    return Predictor.load(ml_root / "models" / "cv" / "square_layer4_rrc",
+                          device=torch.device(device) if device else None)
 
 
 def _load_nlp(ml_root: Path, device: str | None):
@@ -146,8 +148,8 @@ def report_response(original: str, liver, record: dict[str, Any]) -> dict[str, A
 
 
 class ModelService:
-    def __init__(self, ml_root: Path, nlp_device: str | None = None):
-        self._cv = _Lazy(lambda: _load_cv(ml_root))
+    def __init__(self, ml_root: Path, nlp_device: str | None = None, image_device: str | None = None):
+        self._cv = _Lazy(lambda: _load_cv(ml_root, image_device))
         self._nlp = _Lazy(lambda: _load_nlp(ml_root, nlp_device))
 
     def predict_image(self, image: Image.Image) -> dict[str, Any]:

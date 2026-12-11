@@ -34,6 +34,7 @@ checkpoint (see the NLP section of the LiverSira-AI README).
 | `LIVERSIRA_MAX_UPLOAD_MB` | `10` | Largest image upload |
 | `LIVERSIRA_MAX_REPORT_CHARS` | `20000` | Longest report text |
 | `LIVERSIRA_NLP_DEVICE` | auto | `cpu` or `cuda` for ClinicalBERT |
+| `LIVERSIRA_IMAGE_DEVICE` | auto | `cpu` or `cuda` for the image model (the Hugging Face Space uses `cpu`) |
 | `LIVERSIRA_ML_ROOT` | `ml/` | A LiverSira-AI checkout: frozen code and model files |
 | `LIVERSIRA_STATIC_DIR` | unset | The built web app (`frontend/dist`). When set, the API serves it too, on the same origin (the Docker image does this) |
 
