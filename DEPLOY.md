@@ -44,8 +44,20 @@ lives in Neon. ZeroGPU Spaces on free accounts need a verified e-mail and an acc
 5. **Check it:** `python deploy/smoke_test.py https://<hf-user>-liversira.hf.space --image scan.png`
    signs up a throwaway user, analyses the image and deletes the case.
 
-The report (NLP) model's files are not in Git, so on the Space report analysis says it is
-unavailable and image analysis works, as in local development.
+## Report analysis (NLP model files)
+
+Four of the report pipeline's files are gitignored in LiverSira-AI, so they are kept as assets of a
+GitHub release of this repository, `nlp-models-v1` (a pre-release, published, not a draft):
+
+| Asset | Path in `ml/` |
+|---|---|
+| `learned_presence_word_logreg_final.joblib` | `results/nlp/final_test/` |
+| `model.safetensors`, `tokenizer.json`, `tokenizer_config.json` | `models/transformers/extraction/clinicalbert/seed42/` |
+
+The deploy workflow downloads them and `make_space.py` adds them to the bundle after checking each
+against `results/nlp/phase8/candidates_freeze.json` (the pipeline itself refuses any other copy). The
+base ClinicalBERT checkpoint is downloaded from Hugging Face by the Space the first time a report is
+analysed. Without the release, the Space runs without report analysis, as in local development.
 
 If the Space fails, its **Logs** tab (Build and Container) shows why. A missing secret is named there.
 

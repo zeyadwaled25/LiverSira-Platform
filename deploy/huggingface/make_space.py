@@ -82,7 +82,35 @@ def _ignore_ml(directory: str, names: list[str]) -> set[str]:
             or n.endswith(".egg-info")}
 
 
-def build_bundle(out: Path) -> None:
+# The report (NLP) pipeline's model files: gitignored in LiverSira-AI, so they are kept as assets of
+# the GitHub release NLP_RELEASE of this repository, and the deploy workflow downloads them into
+# --nlp-files. Asset name -> path in ml/. The pipeline refuses them unless they match the Phase 8 freeze.
+NLP_RELEASE = "nlp-models-v1"
+NLP_FILES = {
+    "learned_presence_word_logreg_final.joblib": "results/nlp/final_test/learned_presence_word_logreg_final.joblib",
+    "model.safetensors": "models/transformers/extraction/clinicalbert/seed42/model.safetensors",
+    "tokenizer.json": "models/transformers/extraction/clinicalbert/seed42/tokenizer.json",
+    "tokenizer_config.json": "models/transformers/extraction/clinicalbert/seed42/tokenizer_config.json",
+}
+
+
+def add_nlp_files(ml: Path, source: Path) -> None:
+    """Copy the NLP model files into a bundle's ml/, after checking them against the freeze."""
+    import hashlib
+    import json
+
+    frozen = json.loads((ml / "results/nlp/phase8/candidates_freeze.json").read_text(encoding="utf-8"))["sha256"]
+    for asset, rel in NLP_FILES.items():
+        data = (source / asset).read_bytes()
+        if rel.endswith(".json"):
+            data = data.replace(b"\r\n", b"\n")  # the freeze hashes text files with LF line ends
+        if hashlib.sha256(data).hexdigest() != frozen[rel]:
+            raise ValueError(f"{asset} does not match the Phase 8 freeze ({rel})")
+        (ml / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source / asset, ml / rel)
+
+
+def build_bundle(out: Path, nlp_files: Path | None = None) -> None:
     web = ROOT / "frontend" / "dist"
     if not (web / "index.html").is_file():
         raise FileNotFoundError("frontend/dist is missing: run `npm --prefix frontend run build` first")
@@ -97,6 +125,8 @@ def build_bundle(out: Path) -> None:
     shutil.copy2(ROOT / "backend" / "alembic.ini", out / "backend" / "alembic.ini")
     shutil.copytree(ROOT / "ml", out / "ml", ignore=_ignore_ml)
     shutil.copytree(web, out / "web")
+    if nlp_files:
+        add_nlp_files(out / "ml", nlp_files)
 
 
 def build_space(out: Path, bundle: str, revision: str) -> None:
@@ -130,6 +160,7 @@ def main() -> None:
     parser.add_argument("--upload", metavar="SPACE", help="Hugging Face Space id, e.g. user/liversira")
     parser.add_argument("--bundle", help="private repository for the code (default: <user>/liversira-bundle)")
     parser.add_argument("--message", default="Deploy", help="commit message on Hugging Face")
+    parser.add_argument("--nlp-files", type=Path, help=f"folder with the assets of the {NLP_RELEASE} release")
     parser.add_argument("--space-only", action="store_true",
                         help="write only the Space files and print the Space's pip install command (CI)")
     args = parser.parse_args()
@@ -137,8 +168,8 @@ def main() -> None:
         build_space(args.out / "space", args.bundle or "<user>/liversira-bundle", "main")
         print(f"pip install -r {args.out / 'space' / 'requirements.txt'} " + " ".join(SPACE_INSTALL))
         return
-    build_bundle(args.out / "bundle")
-    print(f"Wrote the bundle to {args.out / 'bundle'}")
+    build_bundle(args.out / "bundle", args.nlp_files)
+    print(f"Wrote the bundle to {args.out / 'bundle'}" + (" with the NLP model files" if args.nlp_files else ""))
     if args.upload:
         bundle = args.bundle or args.upload.split("/")[0] + "/liversira-bundle"
         upload(args.out, args.upload, bundle, args.message)

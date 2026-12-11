@@ -39,3 +39,34 @@ def test_bundle_skips_what_the_models_do_not_need():
                                                               "x.egg-info"}
     # Below the top level only caches are skipped: a package may have its own "data" folder.
     assert make_space._ignore_ml(str(ROOT / "ml" / "src"), ["data", "__pycache__"]) == {"__pycache__"}
+
+
+def test_nlp_files_are_checked_against_the_freeze(tmp_path):
+    import hashlib
+
+    import pytest
+
+    ml, source = tmp_path / "ml", tmp_path / "assets"
+    (ml / "results/nlp/phase8").mkdir(parents=True)
+    source.mkdir()
+    frozen = {}
+    for asset, rel in make_space.NLP_FILES.items():
+        data = f"{asset} contents\n".encode()
+        (source / asset).write_bytes(data.replace(b"\n", b"\r\n") if rel.endswith(".json") else data)
+        frozen[rel] = hashlib.sha256(data).hexdigest()  # text files: hashed with LF line ends
+    (ml / "results/nlp/phase8/candidates_freeze.json").write_text(json.dumps({"sha256": frozen}))
+    make_space.add_nlp_files(ml, source)
+    for rel in make_space.NLP_FILES.values():
+        assert (ml / rel).is_file()
+
+    (source / "model.safetensors").write_bytes(b"other weights")
+    with pytest.raises(ValueError, match="model.safetensors"):
+        make_space.add_nlp_files(ml, source)
+
+
+def test_nlp_files_name_every_frozen_model_file_the_pipeline_reads():
+    from liversira_ai.nlp import pipeline
+
+    needed = {pipeline.P1_MODEL.as_posix()} | {f"{pipeline.C3_WEIGHTS.as_posix()}/{n}" for n in
+                                               ("model.safetensors", "tokenizer.json", "tokenizer_config.json")}
+    assert set(make_space.NLP_FILES.values()) == needed
