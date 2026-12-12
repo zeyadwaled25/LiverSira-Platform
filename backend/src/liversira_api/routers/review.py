@@ -17,10 +17,10 @@ from sqlalchemy import select
 
 from liversira_api import audit
 from liversira_api.deps import ActorDep, DbDep
-from liversira_api.identity.patients import care_access_for, now
+from liversira_api.identity.patients import care_access_for, now, view_access_for
 from liversira_api.models import Case, ClinicalDecision, ClinicalReview, PatientReport, ReportRevision, User
 from liversira_api.policies import not_found, require
-from liversira_api.policies.cases import can_review_case
+from liversira_api.policies.cases import can_review_case, can_view_case
 from liversira_api.policies.review import (
     DECISION_KINDS, DRAFT, NEXT_ACTIONS, PUBLISHED, RELEASED, REVIEWED, can_write_patient_report, flag_codes,
     publish_blockers)
@@ -179,8 +179,11 @@ def _state(db, case: Case) -> ReviewStateOut:
 
 @router.get("/cases/{case_id}/review", response_model=ReviewStateOut)
 def get_review(case_id: int, actor: ActorDep, db: DbDep) -> ReviewStateOut:
-    """The case's reviews, decisions, patient report (if any) and what still blocks publishing."""
-    case, _ = reviewable_case(db, actor, case_id)
+    """The case's reviews, decisions, patient report (if any) and what still blocks publishing. Another
+    linked doctor may read it; only the filing doctor adds to it."""
+    case = db.get(Case, case_id)
+    require(case is not None and can_view_case(actor, case, *view_access_for(db, actor, case)),
+            not_found(CASE_NOT_FOUND))
     return _state(db, case)
 
 

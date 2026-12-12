@@ -73,7 +73,7 @@ function CountValue({ count, flags }: { count: LesionCount; flags: CaseFlag[] })
   );
 }
 
-export default function ReportCard({ data, onAddReport }: { data: Case; onAddReport: () => void }) {
+export default function ReportCard({ data, onAddReport }: { data: Case; onAddReport?: () => void }) {
   const { t } = useI18n();
   const report = data.report;
   const flagsFor = (field: string) => data.flags.filter((f) => f.field === field);
@@ -83,9 +83,11 @@ export default function ReportCard({ data, onAddReport }: { data: Case; onAddRep
     body = (
       <div className="card-section">
         <p>{t("report.none")}</p>
-        <button type="button" className="btn" onClick={onAddReport}>
-          {t("report.add")}
-        </button>
+        {onAddReport && (
+          <button type="button" className="btn" onClick={onAddReport}>
+            {t("report.add")}
+          </button>
+        )}
       </div>
     );
   } else if (report.status === "unavailable") {

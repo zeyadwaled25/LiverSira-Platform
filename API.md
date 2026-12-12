@@ -84,7 +84,7 @@ routes need `Authorization: Bearer <token>`, and each user sees only their own c
 | POST | `/api/me/care-links/{id}/accept` · `/decline` | Phase 2, PATIENT: answer a doctor's request; accepting needs `{consent: true, consent_version}` and records the consent |
 | GET | `/api/me/care-links` · POST `/api/me/care-links/{id}/revoke` | Phase 2, PATIENT: their doctors; remove a doctor's access |
 | GET · POST | `/api/me/consents` | Phase 2, PATIENT: consent history; grant or withdraw (`{status, version}`), a new row each time |
-| GET | `/api/cases/{id}/review` | The case's reviews, decisions, patient report and `publish_blockers` (the case's doctor; a patient's case needs care access) |
+| GET | `/api/cases/{id}/review` | The case's reviews, decisions, patient report and `publish_blockers` (the case's doctor; a patient's case needs care access; another doctor linked to the patient may read it) |
 | POST | `/api/cases/{id}/reviews` | `{acknowledged_flags, interpretation, next_action}`: a new review (append-only). Works on private research cases too |
 | POST | `/api/cases/{id}/decisions` | `{kind: MANUAL_REVIEW\|NO_FURTHER_ACTION\|FOLLOW_UP\|REFER, rationale}` (append-only) |
 | POST | `/api/cases/{id}/patient-report/revisions` | Phase 2, a patient's case: `{body, reason?}`, a new revision each time; a correction after publishing needs `reason` |
@@ -97,8 +97,8 @@ routes need `Authorization: Bearer <token>`, and each user sees only their own c
 | POST | `/api/cases` | Multipart `image` (JPG or PNG), `liver_confirmed` (must be `true`: no model checks the organ, 422 otherwise), `deidentified_confirmed` (must be `true`: the data is synthetic or de-identified, recorded as `data_attestation`), optional `report_text`, `same_exam` (bool). Runs both models, builds the Case review content and saves the case with its image and one immutable inference record per model run (`inferences`). 413 too large, 415 not a JPG/PNG, 503 image model missing. A missing report model does not fail the case: its `report.status` is `unavailable` |
 | GET | `/api/cases/{id}/inferences` | The case's inference records with their provenance: artifact checksums, calibration and preprocessing versions, the pipeline's own `versions`, the liver-text filter the Platform ran (`upstream_preprocessing`), the input's SHA-256 and checks, the runtime (torch, device), the AI commit and the request's correlation ID |
 | POST | `/api/cases/validate` | Multipart `image`. Checks the image before analysis and stores nothing (see *Image checks*) |
-| GET | `/api/cases` | The user's cases, newest first: `flagged` (true/false), `review` (`pending`: waiting for review, as the dashboard counts it; `done`: reviewed), `days` (the last N days), `patient_id`, `q` (image file name), `limit`, `offset` |
-| GET | `/api/cases/{id}` | One case, as `POST` returned it |
+| GET | `/api/cases` | The user's cases, newest first: `flagged` (true/false), `review` (`pending`: waiting for review, as the dashboard counts it; `done`: reviewed), `days` (the last N days), `patient_id` (a linked patient's whole history, including cases other linked doctors filed, when the consent is v2 or later), `q` (image file name), `limit`, `offset` |
+| GET | `/api/cases/{id}` | One case, as `POST` returned it, with `doctor_user_id` and `doctor_name` (who filed it). A linked patient's case filed by another doctor is readable (audited as `case.view_shared`) when the patient's consent is v2 or later; only the filing doctor reviews, changes or deletes it |
 | GET | `/api/cases/{id}/image` | The case's stored image: re-encoded without metadata (EXIF, text chunks), orientation applied. Cases saved before migration 0003: as uploaded |
 | DELETE | `/api/cases/{id}` | Delete the case with its image and report |
 | POST | `/api/predictions/image` | **Retired** (410) unless `LIVERSIRA_LEGACY_PREDICTIONS_ENABLED`: use `/api/cases`. Multipart `file` and optional `patient_label`; skips the image checks |

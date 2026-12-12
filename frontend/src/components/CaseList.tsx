@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import type { CaseSummary } from "../api";
+import { useAuth } from "../auth";
 import { useI18n } from "../i18n";
 import { imageText, reportText } from "../pages/HistoryPage";
 import { FlagIcon } from "./Icons";
@@ -14,6 +15,8 @@ export function reviewStatus(c: CaseSummary): "done" | "pending" | null {
 /** One case as a link to its review: the same row on the dashboard, History and a patient's page. */
 export function CaseRow({ c, showExpiry = false }: { c: CaseSummary; showExpiry?: boolean }) {
   const { t, dateTime } = useI18n();
+  const { user } = useAuth();
+  const other = c.doctor_user_id !== undefined && c.doctor_user_id !== user?.id;
   const review = reviewStatus(c);
   return (
     <Link to={`/cases/${c.id}`} className="card history-item">
@@ -22,6 +25,7 @@ export function CaseRow({ c, showExpiry = false }: { c: CaseSummary; showExpiry?
           <bdi>{c.image_name}</bdi>
         </strong>
         <span className="muted small">{dateTime(c.created_at)}</span>
+        {other && <span className="muted small">{t("case.filedByShort", { name: c.doctor_name ?? "" })}</span>}
         {showExpiry && c.expires_at && (
           <span className="muted small">{t("history.expires", { date: dateTime(c.expires_at) })}</span>
         )}
@@ -31,8 +35,9 @@ export function CaseRow({ c, showExpiry = false }: { c: CaseSummary; showExpiry?
         <span className="muted small">{reportText(t, c)}</span>
       </span>
       <span className="history-tags">
+        {other && <span className="tag">{t("case.readOnly")}</span>}
         {review === "done" && <span className="tag ok">{t("dash.reviewed")}</span>}
-        {review === "pending" && <span className="tag">{t("dash.toReview")}</span>}
+        {review === "pending" && !other && <span className="tag">{t("dash.toReview")}</span>}
         {c.flag_count > 0 ? (
           <span className="tag flag">
             <FlagIcon size={14} /> {c.flag_count === 1 ? t("history.oneFlag") : t("history.flags", { n: c.flag_count })}

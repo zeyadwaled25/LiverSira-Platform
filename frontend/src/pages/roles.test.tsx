@@ -348,3 +348,37 @@ test("the dashboard's review count opens History on the same cases, with the sam
   const done = (await screen.findByText("done.png")).closest("a")!;
   expect(done).toHaveTextContent("Reviewed");
 });
+
+test("a linked patient's case filed by another doctor opens read only", async () => {
+  vi.spyOn(api, "getCase").mockResolvedValue({
+    id: 9,
+    created_at: "2026-12-10T10:00:00Z",
+    same_exam: false,
+    compared: false,
+    image: { status: "ok", label: "malignant", input_name: "other.png" },
+    report: null,
+    flags: [],
+    notes: {},
+    patient_id: 3,
+    doctor_user_id: 99,
+    doctor_name: "Dr Other",
+  } as unknown as Awaited<ReturnType<typeof api.getCase>>);
+  vi.spyOn(api, "caseImage").mockResolvedValue(new Blob([""], { type: "image/png" }));
+  vi.spyOn(api, "review").mockResolvedValue({
+    case_id: 9,
+    review_state: "REVIEWED",
+    flag_codes: [],
+    reviews: [],
+    decisions: [],
+    patient_report: null,
+    publish_blockers: [],
+  } as unknown as Awaited<ReturnType<typeof api.review>>);
+  URL.createObjectURL = vi.fn(() => "blob:x");
+  URL.revokeObjectURL = vi.fn();
+  await renderAs({ ...base, role: "DOCTOR", verification_status: "APPROVED" }, "/cases/9");
+  expect(await screen.findByText(/Filed by Dr Other/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Delete case" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Add a report" })).not.toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Doctor's review" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Save review" })).not.toBeInTheDocument();
+});

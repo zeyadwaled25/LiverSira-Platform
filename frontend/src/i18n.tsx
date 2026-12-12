@@ -354,7 +354,8 @@ const en = {
   "care.revoke": "Remove access",
   "care.revoked": "Access removed.",
   "care.newInvitation": "Have a new invitation code? Paste it here.",
-  "care.consentText": "I agree that this doctor may see my record on LiverSira for my care.",
+  "care.consentText":
+    "I agree that this doctor may see my whole record on LiverSira for my care, including examinations added by other doctors I linked to. Every doctor I link to will also see the examinations this doctor adds. I can stop a doctor's access at any time.",
   "care.acceptWithConsent": "Accept with consent",
   "care.accepted": "Invitation accepted.",
   "care.consent": "Consent",
@@ -529,6 +530,10 @@ const en = {
   "account.saveAndReverify": "Save and ask for review",
   "account.cancel": "Cancel",
   "a11y.skip": "Skip to main content",
+  "case.filedBy":
+    "Filed by {name}. The patient shares their history with every doctor they link to, so you can read this case; only {name} can review, change or delete it.",
+  "case.filedByShort": "Filed by {name}",
+  "case.readOnly": "Read only",
   "menu.label": "Account menu",
   "case.resultNote":
     "The model's output supports your reading of this case. It is not a diagnosis and cannot confirm or rule out HCC: the decision is yours.",
@@ -872,7 +877,8 @@ const ar: Record<Key, string> = {
   "care.revoke": "إزالة الوصول",
   "care.revoked": "تمت إزالة الوصول.",
   "care.newInvitation": "معك رمز دعوة جديد؟ الصقه هنا.",
-  "care.consentText": "أوافق على أن يطّلع هذا الطبيب على سجلي في LiverSira لأغراض رعايتي.",
+  "care.consentText":
+    "أوافق على أن يطّلع هذا الطبيب على سجلي كاملًا في LiverSira لأغراض رعايتي، بما فيه الفحوصات التي أضافها أطباء آخرون ارتبطت بهم. وكل طبيب أرتبط به سيرى أيضًا الفحوصات التي يضيفها هذا الطبيب. يمكنني إيقاف وصول أي طبيب في أي وقت.",
   "care.acceptWithConsent": "اقبل مع الموافقة",
   "care.accepted": "تم قبول الدعوة.",
   "care.consent": "الموافقة",
@@ -1042,6 +1048,10 @@ const ar: Record<Key, string> = {
   "account.saveAndReverify": "احفظ واطلب المراجعة",
   "account.cancel": "إلغاء",
   "a11y.skip": "انتقل إلى المحتوى الرئيسي",
+  "case.filedBy":
+    "رفعها {name}. المريض يشارك تاريخه مع كل طبيب يرتبط به، لذلك تستطيع قراءة هذه الحالة؛ لكن المراجعة والتعديل والحذف لـ {name} فقط.",
+  "case.filedByShort": "رفعها {name}",
+  "case.readOnly": "للقراءة فقط",
   "menu.label": "قائمة الحساب",
   "case.resultNote":
     "مخرجات النموذج تساعدك في قراءة الحالة، لكنها ليست تشخيصًا ولا تؤكد أو تستبعد سرطان الكبد (HCC): القرار لك.",

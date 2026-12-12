@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, ApiError, type Case, type CaseField } from "../api";
+import { useAuth } from "../auth";
 import { useCaseDraft } from "../caseDraft";
 import FlagBanner, { NotComparedNote } from "../components/FlagBanner";
 import ImageCard from "../components/ImageCard";
@@ -17,6 +18,7 @@ export default function CaseReviewPage() {
   const navigate = useNavigate();
   const { setFile, setReport, setSameExam, clear } = useCaseDraft();
   const { t, dateTime } = useI18n();
+  const { user } = useAuth();
   const [data, setData] = useState<Case | null>(null);
   const [image, setImage] = useState<Blob | null>(null);
   const [src, setSrc] = useState<string | null>(null);
@@ -101,6 +103,8 @@ export default function CaseReviewPage() {
     );
   }
 
+  // A linked patient's case another doctor filed: read only (the server refuses any change anyway).
+  const mine = data.doctor_user_id === undefined || data.doctor_user_id === user?.id;
   return (
     <div className="page">
       <div className="page-head">
@@ -109,7 +113,7 @@ export default function CaseReviewPage() {
           <h1>{t("case.title")}</h1>
         </div>
         <div className="row">
-          {confirming ? (
+          {!mine ? null : confirming ? (
             <>
               <span className="muted small">{t("case.deleteConfirm")}</span>
               <button type="button" className="btn small" onClick={remove}>
@@ -131,6 +135,7 @@ export default function CaseReviewPage() {
       </div>
 
       <div className="case-top">
+        {!mine && <InfoNote>{t("case.filedBy", { name: data.doctor_name ?? "" })}</InfoNote>}
         <InfoNote>{t("case.resultNote")}</InfoNote>
         <FlagBanner data={data} onReveal={reveal} />
         {data.report !== null && !data.same_exam && <NotComparedNote />}
@@ -155,16 +160,16 @@ export default function CaseReviewPage() {
 
       <div className={`case-grid show-${tab}`}>
         <div className="case-col image-col">
-          <ImageCard image={data.image} src={src} onAnotherImage={() => reopen(false)} />
+          <ImageCard image={data.image} src={src} onAnotherImage={mine ? () => reopen(false) : undefined} />
         </div>
         <div className="case-col report-col">
-          <ReportCard data={data} onAddReport={() => reopen(true)} />
+          <ReportCard data={data} onAddReport={mine ? () => reopen(true) : undefined} />
         </div>
       </div>
 
-      <ReviewPanel data={data} />
+      <ReviewPanel data={data} readOnly={!mine} />
 
-      <p className="muted small foot-note">{t("case.footNote")}</p>
+      {mine && <p className="muted small foot-note">{t("case.footNote")}</p>}
     </div>
   );
 }

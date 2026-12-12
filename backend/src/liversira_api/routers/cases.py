@@ -19,7 +19,8 @@ from liversira_api.cases import build_case
 from liversira_api.deidentify import DEIDENTIFY_VERSION, deidentify
 from liversira_api.deps import ActorDep, CorrelationDep, DbDep, ModelsDep, SettingsDep
 from liversira_api.inferences import add_inference
-from liversira_api.identity.patients import accessible_patient_ids, care_access_for, doctor_link
+from liversira_api.identity.patients import (accessible_patient_ids, care_access_for, doctor_link,
+                                              history_patient_ids, view_access_for)
 from liversira_api.models import Case, PatientProfile
 from liversira_api.policies import Actor, forbidden, not_found, require
 from liversira_api.policies.patients import has_care_access
@@ -28,6 +29,7 @@ from liversira_api.policies.cases import (
     can_delete_case,
     can_list_own_cases,
     can_read_case,
+    can_view_case,
 )
 from liversira_api.retention import expiry_for
 from liversira_api.storage import get_storage, strip_metadata
@@ -64,7 +66,7 @@ def case_out(row: Case) -> dict:
     return {"id": row.id, "created_at": row.created_at, **row.content, "liver_confirmed": row.liver_confirmed,
             "visibility_state": row.visibility_state, "case_type": row.case_type, "review_state": row.review_state,
             "data_attestation": row.data_attestation, "expires_at": row.expires_at, "inferences": row.inferences,
-            "patient_id": row.patient_id}
+            "patient_id": row.patient_id, "doctor_user_id": row.user_id, "doctor_name": row.doctor_name}
 
 
 def validation_record(checks: dict, liver_confirmed: bool, liver_check: str = "automatic") -> dict:
@@ -212,10 +214,14 @@ def list_cases(actor: ActorDep, db: DbDep,
                limit: Annotated[int, Query(ge=1, le=100)] = 20,
                offset: Annotated[int, Query(ge=0)] = 0) -> CasePage:
     """The signed-in doctor's cases, newest first: research cases, and patients' cases while the care
-    link and consent are open."""
+    link and consent are open. With ``patient_id`` of a patient the doctor may open: that patient's whole
+    history, including cases other linked doctors filed (``doctor_user_id`` says whose)."""
     require(can_list_own_cases(actor), forbidden(DOCTORS_ONLY))
     where = [Case.user_id == actor.user_id,
              or_(Case.patient_id.is_(None), Case.patient_id.in_(accessible_patient_ids(db, actor)))]
+    if patient_id is not None and patient_id in history_patient_ids(db, actor):
+        # A linked patient's whole history, whoever filed each case (read only for the others' cases).
+        where = [Case.patient_id == patient_id]
     if flagged is not None:
         where.append(Case.flag_count > 0 if flagged else Case.flag_count == 0)
     if patient_id is not None:
@@ -247,22 +253,35 @@ def _own(db, actor: Actor, case_id: int, allowed=can_read_case) -> Case:
     return row
 
 
+def _viewable(db, actor: Actor, case_id: int) -> Case:
+    """Read only: also a linked patient's case another doctor filed, when the consent covers it."""
+    row = db.get(Case, case_id)
+    require(row is not None and can_view_case(actor, row, *view_access_for(db, actor, row)),
+            not_found("Case not found"))
+    return row
+
+
 @router.get("/{case_id}", response_model=CaseOut)
-def get_case(case_id: int, actor: ActorDep, db: DbDep) -> dict:
-    return case_out(_own(db, actor, case_id))
+def get_case(case_id: int, actor: ActorDep, request: Request, db: DbDep) -> dict:
+    """The case: the filing doctor's, or (read only) a linked patient's case filed by another doctor."""
+    row = _viewable(db, actor, case_id)
+    if row.user_id != actor.user_id:
+        audit.record(db, "case.view_shared", actor=actor, target_type="case", target_id=row.id, request=request,
+                     details={"patient_id": row.patient_id, "filed_by": row.user_id}, commit=True)
+    return case_out(row)
 
 
 @router.get("/{case_id}/inferences", response_model=list[InferenceOut])
 def get_case_inferences(case_id: int, actor: ActorDep, db: DbDep) -> list:
     """The case's immutable AI inference records, with their full provenance."""
-    return _own(db, actor, case_id).inferences
+    return _viewable(db, actor, case_id).inferences
 
 
 @router.get("/{case_id}/image", response_class=Response,
             responses={200: {"content": {"image/png": {}, "image/jpeg": {}}}})
 def get_case_image(case_id: int, actor: ActorDep, db: DbDep) -> Response:
     """The case's ultrasound image: the stored copy, without metadata (cases saved before Slice 2: as uploaded)."""
-    image = get_storage().load(_own(db, actor, case_id))
+    image = get_storage().load(_viewable(db, actor, case_id))
     if image is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Image not found")
     return Response(image.data, media_type=image.media_type, headers={"Cache-Control": "private, no-store"})

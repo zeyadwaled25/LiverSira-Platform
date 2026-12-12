@@ -107,6 +107,16 @@ class Case(Base):
                                                      nullable=True)
 
     user: Mapped[User] = relationship(back_populates="cases")
+
+    @property
+    def doctor_user_id(self) -> int:
+        """The doctor who filed the case: only they review, change or delete it."""
+        return self.user_id
+
+    @property
+    def doctor_name(self) -> str | None:
+        return self.user.full_name if self.user is not None else None
+
     asset: Mapped["ImageAsset | None"] = relationship(back_populates="case", cascade="all, delete-orphan",
                                                       uselist=False)
     inferences: Mapped[list["AIInference"]] = relationship(back_populates="case", cascade="all, delete-orphan",

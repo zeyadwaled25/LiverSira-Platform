@@ -172,6 +172,8 @@ export interface Case {
   inferences?: InferenceSummary[];
   /** Phase 2: the patient this examination is for (null for a private research case). */
   patient_id?: number | null;
+  doctor_user_id?: number;
+  doctor_name?: string | null;
 }
 
 export type CheckId = "file" | "resolution" | "colour" | "sharpness" | "exposure" | "layout" | "liver";
@@ -206,6 +208,9 @@ export interface CaseSummary {
   review_state?: string;
   case_type?: string;
   patient_id?: number | null;
+  /** The doctor who filed the case; other doctors linked to the patient may only read it. */
+  doctor_user_id?: number;
+  doctor_name?: string | null;
 }
 
 export interface CasePage {

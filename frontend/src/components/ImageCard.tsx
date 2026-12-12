@@ -9,7 +9,7 @@ import ZoomableImage from "./ZoomableImage";
 interface Props {
   image: CaseImage;
   src: string | null;
-  onAnotherImage: () => void;
+  onAnotherImage?: () => void;
 }
 
 /** The image result comes first, then the image itself (zoomable), then the model details. */
@@ -27,7 +27,7 @@ export default function ImageCard({ image, src, onAnotherImage }: Props) {
           {ok ? t("image.classified", { label: imageLabel(t, image.label) }) : t("image.rejected")}
         </p>
         {ok && <InfoNote>{t("image.assumes")}</InfoNote>}
-        {!ok && (
+        {!ok && onAnotherImage && (
           <button type="button" className="btn" onClick={onAnotherImage}>
             {t("image.another")}
           </button>

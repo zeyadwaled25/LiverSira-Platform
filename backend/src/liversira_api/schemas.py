@@ -158,6 +158,8 @@ class CaseSummary(BaseModel):
     case_type: str = "research"
     review_state: str = "NOT_STARTED"
     patient_id: int | None = None
+    doctor_user_id: int = Field(..., description="The doctor who filed the case")
+    doctor_name: str | None = None
 
 
 class InferenceSummary(BaseModel):
@@ -211,6 +213,9 @@ class CaseOut(BaseModel):
     inferences: list[InferenceSummary] = Field(default_factory=list,
                                                description="The immutable AI inference records of this case")
     patient_id: int | None = Field(default=None, description="Phase 2: the patient's case; null for research cases")
+    doctor_user_id: int = Field(..., description="The doctor who filed the case. Another doctor linked to the "
+                                                 "patient may read it, but only this one reviews, changes or deletes it")
+    doctor_name: str | None = None
 
 
 class CasePage(BaseModel):
