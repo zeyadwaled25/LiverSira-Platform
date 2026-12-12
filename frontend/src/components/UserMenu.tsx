@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../auth";
 import { hasKey, useI18n } from "../i18n";
@@ -21,6 +21,10 @@ export default function UserMenu() {
   const menuId = useId();
 
   useEffect(() => setOpen(false), [location.pathname]);
+  // On open, focus goes to the first item, as in any menu.
+  useEffect(() => {
+    if (open) box.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
@@ -39,6 +43,25 @@ export default function UserMenu() {
       document.removeEventListener("keydown", onKey);
     };
   }, [open]);
+
+  // Arrow keys, Home and End move between the items (WAI-ARIA menu pattern).
+  function moveFocus(e: ReactKeyboardEvent<HTMLDivElement>) {
+    const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const next =
+      e.key === "ArrowDown"
+        ? (at + 1) % items.length
+        : e.key === "ArrowUp"
+          ? (at - 1 + items.length) % items.length
+          : e.key === "Home"
+            ? 0
+            : e.key === "End"
+              ? items.length - 1
+              : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    items[next]?.focus();
+  }
 
   if (!user) return null;
   const doctor = user.role === "DOCTOR";
@@ -72,7 +95,20 @@ export default function UserMenu() {
         <ChevronDownIcon size={14} />
       </button>
       {open && (
-        <div className="menu" role="menu" id={menuId}>
+        <div
+          className="menu"
+          role="menu"
+          id={menuId}
+          aria-label={t("menu.label")}
+          onKeyDown={moveFocus}
+          onClick={(e) => {
+            // Any choice closes the menu, even one that stays on this page (language, account details).
+            if ((e.target as HTMLElement).closest('[role="menuitem"]')) {
+              setOpen(false);
+              button.current?.focus();
+            }
+          }}
+        >
           <div className="menu-head">
             <span className="avatar large" aria-hidden="true">
               {initials(user.full_name)}

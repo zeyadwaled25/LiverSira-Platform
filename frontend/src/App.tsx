@@ -1,5 +1,5 @@
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { homeFor } from "./api";
 import { useAuth } from "./auth";
 import Layout from "./components/Layout";
@@ -7,15 +7,19 @@ import AuthPage from "./pages/AuthPage";
 import NewCasePage from "./pages/NewCasePage";
 import CaseReviewPage from "./pages/CaseReviewPage";
 import HistoryPage from "./pages/HistoryPage";
-import AboutPage from "./pages/AboutPage";
-import AccountPage from "./pages/AccountPage";
-import AdminPage from "./pages/AdminPage";
-import VerificationPage from "./pages/VerificationPage";
-import PatientsPage from "./pages/PatientsPage";
-import CarePage from "./pages/CarePage";
-import InvitePage from "./pages/InvitePage";
 import DashboardPage from "./pages/DashboardPage";
-import PatientPage from "./pages/PatientPage";
+import { SkeletonPage } from "./components/Skeleton";
+
+// The doctor's everyday screens (dashboard, new case, case review, history) are in the main bundle;
+// the rest load when first opened, behind a skeleton (Layout's Suspense).
+const AboutPage = lazy(() => import("./pages/AboutPage"));
+const AccountPage = lazy(() => import("./pages/AccountPage"));
+const AdminPage = lazy(() => import("./pages/AdminPage"));
+const VerificationPage = lazy(() => import("./pages/VerificationPage"));
+const PatientsPage = lazy(() => import("./pages/PatientsPage"));
+const PatientPage = lazy(() => import("./pages/PatientPage"));
+const CarePage = lazy(() => import("./pages/CarePage"));
+const InvitePage = lazy(() => import("./pages/InvitePage"));
 
 /** UX only: the server checks the role on every request. Each account type starts on its own screen. */
 function Home() {
@@ -37,7 +41,7 @@ function UntilVerified({ children }: { children: ReactNode }) {
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
   const location = useLocation();
-  if (loading) return <div className="center muted">Loading…</div>;
+  if (loading) return <SkeletonPage />;
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   return <>{children}</>;
 }
@@ -47,7 +51,14 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<AuthPage mode="login" />} />
       <Route path="/signup" element={<AuthPage mode="signup" />} />
-      <Route path="/invite" element={<InvitePage />} />
+      <Route
+        path="/invite"
+        element={
+          <Suspense fallback={<SkeletonPage />}>
+            <InvitePage />
+          </Suspense>
+        }
+      />
       <Route
         element={
           <RequireAuth>

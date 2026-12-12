@@ -6,6 +6,21 @@ import { AuthProvider } from "../auth";
 import { CaseDraftProvider } from "../caseDraft";
 import { I18nProvider } from "../i18n";
 
+// The secondary pages are loaded on first use (React.lazy): fetch their code once before the tests,
+// as a browser would have it cached, so each test sees the page rather than its loading skeleton.
+beforeAll(async () => {
+  await Promise.all([
+    import("./AboutPage"),
+    import("./AccountPage"),
+    import("./AdminPage"),
+    import("./VerificationPage"),
+    import("./PatientsPage"),
+    import("./PatientPage"),
+    import("./CarePage"),
+    import("./InvitePage"),
+  ]);
+});
+
 const base: User = { id: 1, email: "a@example.com", full_name: "A", created_at: "2026-12-12T00:00:00Z" };
 
 afterEach(() => {
@@ -280,4 +295,56 @@ test("a verified doctor sees their approved licence and a change goes back to re
     specialty: "Hepatology",
     institution: "Kasr Al Ainy",
   });
+});
+
+test("choosing an item closes the account menu, the language too", async () => {
+  await renderAs({ ...base, full_name: "Dana Salem", role: "DOCTOR", verification_status: "APPROVED" });
+  await screen.findByRole("heading", { name: /Welcome, Dana/ });
+  fireEvent.click(screen.getByRole("button", { name: "Account menu for Dana Salem" }));
+  // Focus moves into the menu, and the arrow keys move through it.
+  expect(screen.getByRole("menuitem", { name: "Account details" })).toHaveFocus();
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "ArrowDown" });
+  expect(screen.getByRole("menuitem", { name: "About the model" })).toHaveFocus();
+  fireEvent.click(screen.getByRole("menuitem", { name: "العربية" }));
+  expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "قائمة حساب Dana Salem" })).toHaveFocus();
+});
+
+test("the dashboard's review count opens History on the same cases, with the same Reviewed tag", async () => {
+  const row = {
+    created_at: "2026-12-10T10:00:00Z",
+    image_status: "ok" as const,
+    image_label: "malignant",
+    report_status: null,
+    same_exam: false,
+    flag_count: 0,
+    flag_fields: [],
+  };
+  await renderAs({ ...base, full_name: "Dana Salem", role: "DOCTOR", verification_status: "APPROVED" });
+  const tile = (await screen.findByText("Waiting for your review")).closest("a");
+  expect(tile).toHaveAttribute("href", "/history?filter=review");
+
+  const cases = vi.spyOn(api, "cases").mockImplementation(async (params) => ({
+    items:
+      params.review === "pending"
+        ? [{ ...row, id: 1, image_name: "waiting.png", review_state: "NOT_STARTED" }]
+        : [
+            { ...row, id: 1, image_name: "waiting.png", review_state: "NOT_STARTED" },
+            { ...row, id: 2, image_name: "done.png", review_state: "REVIEWED" },
+          ],
+    total: params.review === "pending" ? 1 : 2,
+    limit: 10,
+    offset: 0,
+  }));
+  await act(async () => fireEvent.click(tile!));
+  expect(cases).toHaveBeenLastCalledWith(expect.objectContaining({ review: "pending" }));
+  expect(await screen.findByText("waiting.png")).toBeInTheDocument();
+  expect(screen.queryByText("done.png")).not.toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: "Show cases" })).toHaveValue("review");
+
+  await act(async () =>
+    fireEvent.change(screen.getByRole("combobox", { name: "Show cases" }), { target: { value: "" } }),
+  );
+  const done = (await screen.findByText("done.png")).closest("a")!;
+  expect(done).toHaveTextContent("Reviewed");
 });

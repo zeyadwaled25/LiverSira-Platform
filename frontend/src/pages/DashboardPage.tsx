@@ -4,6 +4,7 @@ import { api, ApiError, type Dashboard } from "../api";
 import { useAuth } from "../auth";
 import { useI18n, type Key } from "../i18n";
 import CaseList from "../components/CaseList";
+import { Skeleton, SkeletonRows } from "../components/Skeleton";
 import { FlagIcon, ShieldIcon, UploadIcon, UsersIcon, VerifiedIcon } from "../components/Icons";
 
 /** The doctor's home: what needs attention, their numbers, and the newest cases. */
@@ -25,9 +26,9 @@ export default function DashboardPage() {
   const first = (user?.full_name ?? "").trim().split(/\s+/)[0];
   const tiles: { key: Key; value: number | undefined; to: string; tone?: string }[] = [
     { key: "dash.total", value: data?.cases_total, to: "/history" },
-    { key: "dash.week", value: data?.cases_this_week, to: "/history" },
+    { key: "dash.week", value: data?.cases_this_week, to: "/history?filter=week" },
     { key: "dash.flagged", value: data?.cases_flagged, to: "/history?filter=flagged", tone: "flag" },
-    { key: "dash.pending", value: data?.cases_to_review, to: "/history", tone: "action" },
+    { key: "dash.pending", value: data?.cases_to_review, to: "/history?filter=review", tone: "action" },
   ];
   if (phase2) {
     tiles.push({ key: "dash.patients", value: data?.patients_linked, to: "/patients" });
@@ -60,10 +61,10 @@ export default function DashboardPage() {
         </div>
       )}
 
-      <section className="stat-grid" aria-label={t("dash.numbers")}>
+      <section className="stat-grid" aria-label={t("dash.numbers")} aria-busy={!data && !error}>
         {tiles.map((tile) => (
           <Link key={tile.key} to={tile.to} className={`card stat${tile.tone ? ` ${tile.tone}` : ""}`}>
-            <span className="stat-value">{tile.value ?? "–"}</span>
+            <span className="stat-value">{tile.value ?? (error ? "–" : <Skeleton />)}</span>
             <span className="stat-label">{t(tile.key)}</span>
           </Link>
         ))}
@@ -84,8 +85,10 @@ export default function DashboardPage() {
                 {t("history.start")}
               </Link>
             </div>
+          ) : data ? (
+            <CaseList items={data.recent} />
           ) : (
-            data && <CaseList items={data.recent} />
+            !error && <SkeletonRows rows={3} compact />
           )}
         </section>
 
@@ -106,7 +109,8 @@ export default function DashboardPage() {
                 <li>
                   <FlagIcon />
                   <span>
-                    {t("dash.todoReview", { n: data.cases_to_review })} <Link to="/history">{t("dash.open")}</Link>
+                    {t("dash.todoReview", { n: data.cases_to_review })}{" "}
+                    <Link to="/history?filter=review">{t("dash.open")}</Link>
                   </span>
                 </li>
               )}

@@ -1,20 +1,24 @@
+import { Suspense } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { homeFor } from "../api";
 import { useAuth } from "../auth";
 import { useI18n } from "../i18n";
-import { WarningIcon } from "./Icons";
+import { InfoIcon } from "./Icons";
 import Logo from "./Logo";
+import { SkeletonPage } from "./Skeleton";
 import UserMenu from "./UserMenu";
 
+/** What the tool is, said once at the foot of every page instead of a warning bar over each one.
+ * The same point is made in full beside the model's output (Case review), where it matters. */
 export function Disclaimer() {
   const { t } = useI18n();
   return (
-    <div className="disclaimer" role="note">
-      <WarningIcon />
+    <footer className="app-foot">
+      <InfoIcon size={14} />
       <span>
         <strong>{t("disclaimer.strong")}</strong> {t("disclaimer.rest")}
       </span>
-    </div>
+    </footer>
   );
 }
 
@@ -40,6 +44,9 @@ export default function Layout() {
   const phase2 = !!user?.features?.phase2_registry;
   return (
     <div className="shell">
+      <a href="#main" className="skip-link">
+        {t("a11y.skip")}
+      </a>
       <header className="topbar">
         <NavLink to={homeFor(user?.role)} className="brand">
           <Logo />
@@ -68,10 +75,12 @@ export default function Layout() {
       {user?.role === "DOCTOR" && user.verification_status && user.verification_status !== "APPROVED" && (
         <VerificationNudge status={user.verification_status} />
       )}
-      <Disclaimer />
-      <main className="content">
-        <Outlet />
+      <main className="content" id="main" tabIndex={-1}>
+        <Suspense fallback={<SkeletonPage />}>
+          <Outlet />
+        </Suspense>
       </main>
+      <Disclaimer />
     </div>
   );
 }

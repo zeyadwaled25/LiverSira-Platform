@@ -182,3 +182,22 @@ def test_patient_answers_contain_no_ai_field_names_or_results():
     for path in (f"/api/cases/{cid}", f"/api/cases/{cid}/review", f"/api/cases/{cid}/inferences",
                  f"/api/cases/{cid}/image"):
         assert patient.get(path).status_code in (403, 404), path
+
+
+def test_history_filters_match_the_dashboard_review_count():
+    """"Waiting for your review" on the dashboard and History's review filters count the same cases."""
+    app = create_app(Settings(database_url="sqlite://", jwt_secret=SECRET, phase2_registry=False), FakeModels())
+    doctor = sign_up(app, "doc@example.com")
+    first, second = new_case(doctor).json(), new_case(doctor).json()
+    state = doctor.get(f"/api/cases/{first['id']}/review").json()
+    assert review(doctor, first["id"], state["flag_codes"]).status_code == 201
+
+    dash = doctor.get("/api/dashboard").json()
+    pending = doctor.get("/api/cases", params={"review": "pending"}).json()
+    done = doctor.get("/api/cases", params={"review": "done"}).json()
+    assert dash["cases_to_review"] == pending["total"] == 1
+    assert [c["id"] for c in pending["items"]] == [second["id"]]
+    assert [c["id"] for c in done["items"]] == [first["id"]] and done["items"][0]["review_state"] == "REVIEWED"
+    week = doctor.get("/api/cases", params={"days": 7}).json()
+    assert week["total"] == dash["cases_this_week"] == 2
+    assert doctor.get("/api/cases", params={"review": "maybe"}).status_code == 422

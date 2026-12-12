@@ -65,8 +65,7 @@ export default function InvitePage() {
 
   return (
     <div className="auth-page">
-      <Disclaimer />
-      <div className="auth">
+      <main className="auth">
         <div className="auth-side">
           <div className="brand">
             <Logo size={36} />
@@ -143,7 +142,8 @@ export default function InvitePage() {
             {t("auth.haveAccount")} <Link to="/login">{t("auth.signIn")}</Link>
           </p>
         </form>
-      </div>
+      </main>
+      <Disclaimer />
     </div>
   );
 }

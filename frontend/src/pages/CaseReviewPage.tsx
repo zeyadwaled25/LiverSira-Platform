@@ -8,6 +8,7 @@ import ReportCard from "../components/ReportCard";
 import ReviewPanel from "../components/ReviewPanel";
 import { hasKey, useI18n } from "../i18n";
 import { InfoNote } from "../components/FlagBox";
+import { Loading, SkeletonCard } from "../components/Skeleton";
 
 type Tab = "image" | "report";
 
@@ -90,11 +91,12 @@ export default function CaseReviewPage() {
     return (
       <div className="page">
         <h1>{t("case.title")}</h1>
-        <section className="card state-card" role="status">
-          <p className="state-title">
-            <span className="spinner" aria-hidden="true" /> {t("case.loading")}
-          </p>
-        </section>
+        <Loading label={t("case.loading")}>
+          <div className="case-grid">
+            <SkeletonCard lines={3} media />
+            <SkeletonCard lines={6} />
+          </div>
+        </Loading>
       </div>
     );
   }
@@ -129,6 +131,7 @@ export default function CaseReviewPage() {
       </div>
 
       <div className="case-top">
+        <InfoNote>{t("case.resultNote")}</InfoNote>
         <FlagBanner data={data} onReveal={reveal} />
         {data.report !== null && !data.same_exam && <NotComparedNote />}
         {data.same_exam && data.same_exam_basis && <InfoNote>{t("case.sameExamBasis")}</InfoNote>}

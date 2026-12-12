@@ -24,6 +24,8 @@ services:
     environment:
       LIVERSIRA_DATABASE_URL: postgresql://liversira:liversira@db/liversira
       LIVERSIRA_JWT_SECRET: ${LIVERSIRA_JWT_SECRET:?set LIVERSIRA_JWT_SECRET in .env (32+ characters)}
+      # A local demo with test patients: the doctor-patient flow is on. Set it to false in .env to turn it off.
+      LIVERSIRA_PHASE2_REGISTRY: ${LIVERSIRA_PHASE2_REGISTRY:-true}
     depends_on:
       db:
         condition: service_healthy

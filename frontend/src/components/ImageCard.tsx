@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { Skeleton } from "./Skeleton";
 import type { CaseImage } from "../api";
 import { useI18n } from "../i18n";
 import { InfoNote } from "./FlagBox";
@@ -36,8 +37,9 @@ export default function ImageCard({ image, src, onAnotherImage }: Props) {
         {src ? (
           <ZoomableImage src={src} alt={t("image.alt")} />
         ) : (
-          <div className="scan-frame">
-            <span className="scan-loading">{t("image.loading")}</span>
+          <div className="scan-frame" role="status" aria-busy="true">
+            <Skeleton />
+            <span className="sr-only">{t("image.loading")}</span>
           </div>
         )}
         <figcaption>

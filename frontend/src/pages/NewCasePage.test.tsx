@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { api, type ImageValidation } from "../api";
 import { AuthProvider } from "../auth";
 import { CaseDraftProvider } from "../caseDraft";
@@ -124,4 +124,38 @@ test("a report is compared as the same examination unless the doctor says it is 
     fireEvent.click(analyse());
   });
   expect(create).toHaveBeenCalledWith(expect.any(File), "FINDINGS: one lesion.", false, null);
+});
+
+test("once the case is saved, the next New case starts empty", async () => {
+  vi.spyOn(api, "validateImage").mockResolvedValue(GOOD);
+  vi.spyOn(api, "createCase").mockResolvedValue({ id: 7 } as Awaited<ReturnType<typeof api.createCase>>);
+  function Saved() {
+    const navigate = useNavigate();
+    return (
+      <button type="button" onClick={() => navigate("/")}>
+        New case
+      </button>
+    );
+  }
+  render(
+    <I18nProvider lang="en">
+      <MemoryRouter>
+        <AuthProvider>
+          <CaseDraftProvider>
+            <Routes>
+              <Route path="/" element={<NewCasePage />} />
+              <Route path="/cases/:id" element={<Saved />} />
+            </Routes>
+          </CaseDraftProvider>
+        </AuthProvider>
+      </MemoryRouter>
+    </I18nProvider>,
+  );
+  await act(async () => fireEvent.change(screen.getByTestId("image-input"), { target: { files: [png()] } }));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "IMPRESSION: lesion." } });
+  await act(async () => fireEvent.click(analyse()));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "New case" })));
+  expect(screen.getByText("Add an image first.")).toBeInTheDocument();
+  expect(screen.queryByText("scan.png")).not.toBeInTheDocument();
+  expect(screen.getByRole("textbox")).toHaveValue("");
 });

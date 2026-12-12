@@ -15,8 +15,8 @@ const en = {
   "auth.signOut": "Sign out",
   "lang.switch": "العربية",
   "lang.switchLabel": "Show the site in Arabic",
-  "disclaimer.strong": "Research model — not a diagnosis.",
-  "disclaimer.rest": "Do not use it to confirm or rule out HCC.",
+  "disclaimer.strong": "Decision support for research use.",
+  "disclaimer.rest": "The diagnosis stays with the doctor: results do not confirm or rule out HCC.",
   "common.loading": "Loading…",
   "common.error": "Something went wrong.",
 
@@ -220,7 +220,7 @@ const en = {
   "history.title": "History",
   "history.lead": "Your saved cases, newest first. Open one to review it again, or delete it.",
   "history.search": "Search by image file name…",
-  "history.filter": "Review flags",
+  "history.filter": "Show cases",
   "history.all": "All cases",
   "history.flagged": "With review flags",
   "history.clear": "No review flags",
@@ -528,6 +528,13 @@ const en = {
     "Changing the licence number, issuer or specialty sends your account back to an administrator for review. Until it is approved again, your patients and patient reports are paused.",
   "account.saveAndReverify": "Save and ask for review",
   "account.cancel": "Cancel",
+  "a11y.skip": "Skip to main content",
+  "menu.label": "Account menu",
+  "case.resultNote":
+    "The model's output supports your reading of this case. It is not a diagnosis and cannot confirm or rule out HCC: the decision is yours.",
+  "history.toReview": "Waiting for your review",
+  "history.reviewed": "Reviewed",
+  "history.week": "This week",
 } as const;
 
 export type Key = keyof typeof en;
@@ -541,8 +548,8 @@ const ar: Record<Key, string> = {
   "auth.signOut": "تسجيل الخروج",
   "lang.switch": "English",
   "lang.switchLabel": "Show the site in English",
-  "disclaimer.strong": "نموذج بحثي — ليس تشخيصًا.",
-  "disclaimer.rest": "لا تستخدمه لتأكيد أو استبعاد سرطان الكبد (HCC).",
+  "disclaimer.strong": "أداة مساعدة للاستخدام البحثي.",
+  "disclaimer.rest": "التشخيص قرار الطبيب: النتائج لا تؤكد ولا تستبعد سرطان الكبد (HCC).",
   "common.loading": "جارٍ التحميل…",
   "common.error": "حدث خطأ ما.",
 
@@ -734,7 +741,7 @@ const ar: Record<Key, string> = {
   "history.title": "السجل",
   "history.lead": "حالاتك المحفوظة، الأحدث أولًا. افتح أي حالة لمراجعتها مرة أخرى أو لحذفها.",
   "history.search": "ابحث باسم ملف الصورة…",
-  "history.filter": "تنبيهات المراجعة",
+  "history.filter": "عرض الحالات",
   "history.all": "كل الحالات",
   "history.flagged": "بها تنبيهات مراجعة",
   "history.clear": "بدون تنبيهات مراجعة",
@@ -1034,6 +1041,13 @@ const ar: Record<Key, string> = {
     "تغيير رقم الترخيص أو جهة الإصدار أو التخصص يعيد حسابك لمراجعة المسؤول. حتى تتم الموافقة مرة أخرى، يتوقف الوصول لمرضاك وتقاريرهم.",
   "account.saveAndReverify": "احفظ واطلب المراجعة",
   "account.cancel": "إلغاء",
+  "a11y.skip": "انتقل إلى المحتوى الرئيسي",
+  "menu.label": "قائمة الحساب",
+  "case.resultNote":
+    "مخرجات النموذج تساعدك في قراءة الحالة، لكنها ليست تشخيصًا ولا تؤكد أو تستبعد سرطان الكبد (HCC): القرار لك.",
+  "history.toReview": "في انتظار مراجعتك",
+  "history.reviewed": "تمت المراجعة",
+  "history.week": "هذا الأسبوع",
 };
 
 const DICTS: Record<Lang, Record<Key, string>> = { en, ar };

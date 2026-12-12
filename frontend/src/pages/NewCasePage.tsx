@@ -5,6 +5,7 @@ import { useAuth } from "../auth";
 import { useCaseDraft } from "../caseDraft";
 import { useI18n } from "../i18n";
 import CameraDialog from "../components/CameraDialog";
+import { SkeletonCard } from "../components/Skeleton";
 import ImageChecks, { type ChecksState } from "../components/ImageChecks";
 import { BlockedIcon, CameraIcon, CheckIcon, FileIcon, UploadIcon, WarningIcon, InfoIcon } from "../components/Icons";
 
@@ -21,7 +22,7 @@ const hasCameraApi = () => typeof navigator !== "undefined" && !!navigator.media
 export default function NewCasePage() {
   const navigate = useNavigate();
   const { t } = useI18n();
-  const { draft, setFile, setReport, setSameExam } = useCaseDraft();
+  const { draft, setFile, setReport, setSameExam, clear } = useCaseDraft();
   const [phase, setPhase] = useState<Phase>({ kind: "edit" });
   const [fileError, setFileError] = useState<string | null>(null);
   const [reportError, setReportError] = useState<string | null>(null);
@@ -145,6 +146,9 @@ export default function NewCasePage() {
     setPhase({ kind: "loading" });
     try {
       const created = await api.createCase(draft.file, draft.report, draft.sameExam, patientId);
+      // The case is saved: the next New case starts empty. "Try again" and "Add a report" on Case
+      // review refill the form from the saved case.
+      clear();
       navigate(`/cases/${created.id}`);
     } catch (err) {
       if (err instanceof ApiError && (err.status === 415 || err.status === 422)) {
@@ -168,6 +172,12 @@ export default function NewCasePage() {
             </p>
             <p className="muted">{t("new.noResultYet")}</p>
           </section>
+        ) : null}
+        {phase.kind === "loading" ? (
+          <div className="case-grid skeleton-preview" aria-hidden="true">
+            <SkeletonCard lines={3} media />
+            <SkeletonCard lines={6} />
+          </div>
         ) : (
           <section className="card state-card" role="alert">
             <p className="state-title">{t("new.failed")}</p>

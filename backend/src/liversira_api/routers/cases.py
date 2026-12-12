@@ -6,8 +6,8 @@ signed-in user's history with its image, so it can be reviewed again; deleting i
 
 import hashlib
 import logging
-from datetime import datetime, timezone
-from typing import Annotated
+from datetime import datetime, timedelta, timezone
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from sqlalchemy import func, or_, select
@@ -205,6 +205,10 @@ def list_cases(actor: ActorDep, db: DbDep,
                                                                  "review flags")] = None,
                q: Annotated[str | None, Query(max_length=120, description="Search the image file name")] = None,
                patient_id: Annotated[int | None, Query(description="Only this linked patient's cases")] = None,
+               review: Annotated[Literal["pending", "done"] | None,
+                                 Query(description="pending: a usable result not yet reviewed (as the dashboard "
+                                                   "counts it); done: reviewed")] = None,
+               days: Annotated[int | None, Query(ge=1, le=366, description="Only cases from the last N days")] = None,
                limit: Annotated[int, Query(ge=1, le=100)] = 20,
                offset: Annotated[int, Query(ge=0)] = 0) -> CasePage:
     """The signed-in doctor's cases, newest first: research cases, and patients' cases while the care
@@ -216,6 +220,12 @@ def list_cases(actor: ActorDep, db: DbDep,
         where.append(Case.flag_count > 0 if flagged else Case.flag_count == 0)
     if patient_id is not None:
         where.append(Case.patient_id == patient_id)
+    if review == "pending":
+        where += [Case.review_state == "NOT_STARTED", Case.image_status == "ok"]
+    elif review == "done":
+        where.append(Case.review_state != "NOT_STARTED")
+    if days is not None:
+        where.append(Case.created_at >= datetime.now(timezone.utc) - timedelta(days=days))
     if q:
         where.append(Case.image_name.ilike(f"%{escape_like(q)}%", escape="\\"))
     total = db.scalar(select(func.count()).select_from(Case).where(*where))

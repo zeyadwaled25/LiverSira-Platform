@@ -523,8 +523,15 @@ export const api = {
     if (patientId !== null) form.append("patient_id", String(patientId));
     return request<Case>("/api/cases", { method: "POST", body: form });
   },
-  cases: (params: { flagged?: boolean; q?: string; limit?: number; offset?: number; patient_id?: number }) =>
-    request<CasePage>(`/api/cases?${queryString(params)}`),
+  cases: (params: {
+    flagged?: boolean;
+    review?: "pending" | "done";
+    days?: number;
+    q?: string;
+    limit?: number;
+    offset?: number;
+    patient_id?: number;
+  }) => request<CasePage>(`/api/cases?${queryString(params)}`),
   getCase: (id: number) => request<Case>(`/api/cases/${id}`),
   caseImage: async (id: number) => (await send(`/api/cases/${id}/image`)).blob(),
   removeCase: (id: number) => request<void>(`/api/cases/${id}`, { method: "DELETE" }),

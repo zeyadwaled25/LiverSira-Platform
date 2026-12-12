@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api, ApiError, type Invitation, type Patient } from "../api";
 import { useAuth } from "../auth";
 import { hasKey, useI18n } from "../i18n";
+import { SkeletonRows } from "../components/Skeleton";
 
 /** A verified doctor's patients and invitations (audit Slice 5; Phase 2, synthetic patients only). */
 export default function PatientsPage() {
@@ -179,6 +180,7 @@ export default function PatientsPage() {
       </div>
       <section className="card about-card">
         <h2>{t("patients.list")}</h2>
+        {!patients && <SkeletonRows rows={3} compact />}
         {patients && patients.length === 0 && <p className="muted">{t("patients.none")}</p>}
         {patients && patients.length > 0 && (
           <div className="table-wrap">
