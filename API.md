@@ -123,7 +123,8 @@ and `backend/scripts/calibrate_image_checks.py` measures them again.
 report text, the same-examination answer, a summary for the history list, and the Case review
 content with both model outputs as JSON); and `predictions` (kind, label, summary, score, review
 flag, the model output as JSON, the report text or the image's file name and SHA-256: images sent
-to `/api/predictions/image` are not stored). Deleting a case or an account deletes its images.
+to `/api/predictions/image` are not stored). Deleting a case deletes its image. There is no account
+deletion endpoint yet (audit finding F-17; planned in Slice 2).
 The New case screen asks users not to include names or patient IDs.
 
 ## Tests
