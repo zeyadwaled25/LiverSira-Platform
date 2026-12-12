@@ -63,8 +63,9 @@ class Case(Base):
     image_name: Mapped[str] = mapped_column(String(255))
     image_type: Mapped[str] = mapped_column(String(32))
     image_sha256: Mapped[str] = mapped_column(String(64))
-    # Deferred: the history list does not load the images.
-    image_data: Mapped[bytes] = deferred(mapped_column(LargeBinary))
+    # Deferred: the history list does not load the images. Cases saved before Slice 2 (migration 0003)
+    # keep their bytes here as well as in image_assets; new cases store them in image_assets only.
+    image_data: Mapped[bytes | None] = deferred(mapped_column(LargeBinary, nullable=True))
     report_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     same_exam: Mapped[bool] = mapped_column(Boolean, default=False)
     image_label: Mapped[str | None] = mapped_column(String(32), nullable=True)  # "HCC-like", "hemangioma-like"
@@ -81,10 +82,44 @@ class Case(Base):
     case_type: Mapped[str] = mapped_column(String(16), default="research", server_default="research")
     review_state: Mapped[str] = mapped_column(String(24), default="NOT_STARTED", server_default="NOT_STARTED")
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, onupdate=utcnow)
+    # Slice 2 (migration 0003): what the uploader confirmed about the data, and when the research-demo
+    # retention deletes the case (null: kept until the owner deletes it).
+    data_attestation: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
 
     user: Mapped[User] = relationship(back_populates="cases")
+    asset: Mapped["ImageAsset | None"] = relationship(back_populates="case", cascade="all, delete-orphan",
+                                                      uselist=False)
     inferences: Mapped[list["AIInference"]] = relationship(back_populates="case", cascade="all, delete-orphan",
                                                            order_by="AIInference.created_at")
+
+
+class ImageAsset(Base):
+    """The stored copy of a case's image (baseline §2.2 ImageAsset), behind ``storage.ImageStorage``.
+
+    New uploads are re-encoded without metadata (EXIF, text chunks; ``metadata_stripped``) after their
+    orientation is applied, so ``stored_sha256`` differs from ``original_sha256``, the hash of the
+    upload the model read (kept for provenance). Burned-in text in the pixels is not removed (N-12).
+    """
+
+    __tablename__ = "image_assets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("cases.id", ondelete="CASCADE"), unique=True)
+    storage_backend: Mapped[str] = mapped_column(String(16))  # "database"; object storage later
+    storage_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    media_type: Mapped[str] = mapped_column(String(32))
+    original_sha256: Mapped[str] = mapped_column(String(64))
+    stored_sha256: Mapped[str] = mapped_column(String(64))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    width: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    height: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    metadata_stripped: Mapped[bool] = mapped_column(Boolean)
+    uploaded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    data: Mapped[bytes | None] = deferred(mapped_column(LargeBinary, nullable=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    case: Mapped[Case] = relationship(back_populates="asset")
 
 
 def new_uuid() -> str:

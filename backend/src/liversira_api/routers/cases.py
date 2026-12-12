@@ -6,6 +6,7 @@ signed-in user's history with its image, so it can be reviewed again; deleting i
 
 import hashlib
 import logging
+from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, Response, UploadFile, status
@@ -16,6 +17,8 @@ from liversira_api.cases import build_case
 from liversira_api.deps import CorrelationDep, DbDep, ModelsDep, SettingsDep, UserDep
 from liversira_api.inferences import add_inference
 from liversira_api.models import Case
+from liversira_api.retention import expiry_for
+from liversira_api.storage import get_storage, strip_metadata
 from liversira_api.routers.predictions import read_image, read_upload
 from liversira_api.schemas import CaseOut, CasePage, InferenceOut
 from liversira_api.validation import IMAGE_CHECKS_VERSION, validate_image
@@ -27,6 +30,9 @@ CASE_FORMATS = {"PNG": "image/png", "JPEG": "image/jpeg"}
 WRONG_FILE = "This file could not be used. Upload a JPG or PNG image."
 REPORT_FAILED = "The report reader failed on this report, so it was not analysed. Try again in a minute."
 IMAGE_UNAVAILABLE = "The image model is not available on this server. Try again later."
+ATTESTATION = "synthetic_or_deidentified:v1"
+ATTESTATION_REQUIRED = ("Confirm that the image and report are synthetic or de-identified, with no names, IDs or "
+                        "dates of a real patient (deidentified_confirmed=true).")
 LIVER_REQUIRED = "Confirm that the image shows the liver (liver_confirmed=true): no model here checks the organ."
 
 
@@ -42,7 +48,7 @@ def validate(user: UserDep, settings: SettingsDep,
 def case_out(row: Case) -> dict:
     return {"id": row.id, "created_at": row.created_at, **row.content, "liver_confirmed": row.liver_confirmed,
             "visibility_state": row.visibility_state, "case_type": row.case_type, "review_state": row.review_state,
-            "inferences": row.inferences}
+            "data_attestation": row.data_attestation, "expires_at": row.expires_at, "inferences": row.inferences}
 
 
 def validation_record(checks: dict, liver_confirmed: bool) -> dict:
@@ -62,6 +68,10 @@ def create_case(user: UserDep, db: DbDep, models: ModelsDep, settings: SettingsD
                                                            "the same examination")] = False,
                 liver_confirmed: Annotated[bool, Form(description="The user confirmed the image shows the liver. "
                                                                  "Required: no model checks the organ")] = False,
+                deidentified_confirmed: Annotated[bool, Form(description="The user confirmed the image and report "
+                                                                        "are synthetic or de-identified. Required "
+                                                                        "(MVP-1: no identifiable patient data)")
+                                                  ] = False,
                 ) -> dict:
     """Analyse a case and save it. The image must pass the checks of ``/validate`` (422 otherwise),
     and ``liver_confirmed`` must be true (422 otherwise). The report is optional; without ``same_exam``
@@ -77,6 +87,8 @@ def create_case(user: UserDep, db: DbDep, models: ModelsDep, settings: SettingsD
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, failed[0]["message"])
     if not liver_confirmed:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, LIVER_REQUIRED)
+    if not deidentified_confirmed:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, ATTESTATION_REQUIRED)
     report_text = report_text if report_text and report_text.strip() else None
     if report_text is not None and len(report_text) > settings.max_report_chars:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -104,14 +116,19 @@ def create_case(user: UserDep, db: DbDep, models: ModelsDep, settings: SettingsD
     name = (image.filename or "image")[:255]
     content = build_case(image_result, name, report_text, report_result, same_exam, report_error)
     image_sha = hashlib.sha256(data).hexdigest()
+    now = datetime.now(timezone.utc)
     row = Case(
         user_id=user.id, image_name=name, image_type=CASE_FORMATS[picture.format],
-        image_sha256=image_sha, image_data=data, report_text=report_text,
+        image_sha256=image_sha, image_data=None, report_text=report_text,
         same_exam=same_exam, image_label=content["image"]["label"], image_status=content["image"]["status"],
         report_status=content["report"]["status"] if content["report"] else None,
         flag_count=len(content["flags"]), flag_fields=sorted({f["field_name"] for f in content["flags"]}),
-        content=content, liver_confirmed=True,
+        content=content, liver_confirmed=True, data_attestation=ATTESTATION, created_at=now,
+        expires_at=expiry_for(now, settings.demo_retention_days),
     )
+    # The stored copy has no metadata (EXIF, text chunks); the model read the upload itself (F-04).
+    stored, width, height = strip_metadata(picture)
+    get_storage().save(row, stored, CASE_FORMATS[picture.format], image_sha, user.id, True, width, height)
     db.add(row)
     add_inference(db, row, cv_record(models, image_result, image_sha, validation_record(checks, True)), correlation_id)
     if report_text is not None:
@@ -162,9 +179,11 @@ def get_case_inferences(case_id: int, user: UserDep, db: DbDep) -> list:
 @router.get("/{case_id}/image", response_class=Response,
             responses={200: {"content": {"image/png": {}, "image/jpeg": {}}}})
 def get_case_image(case_id: int, user: UserDep, db: DbDep) -> Response:
-    """The case's ultrasound image, as uploaded."""
-    row = _own(db, user, case_id)
-    return Response(row.image_data, media_type=row.image_type, headers={"Cache-Control": "private, no-store"})
+    """The case's ultrasound image: the stored copy, without metadata (cases saved before Slice 2: as uploaded)."""
+    image = get_storage().load(_own(db, user, case_id))
+    if image is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Image not found")
+    return Response(image.data, media_type=image.media_type, headers={"Cache-Control": "private, no-store"})
 
 
 @router.delete("/{case_id}", status_code=status.HTTP_204_NO_CONTENT)

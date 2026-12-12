@@ -27,6 +27,7 @@ export default function NewCasePage() {
   const [dragging, setDragging] = useState(false);
   const [checks, setChecks] = useState<ChecksState | null>(null);
   const [liverConfirmed, setLiverConfirmed] = useState(false);
+  const [deidentified, setDeidentified] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const closeCamera = useCallback(() => setCameraOpen(false), []);
   const imageInput = useRef<HTMLInputElement>(null);
@@ -115,7 +116,7 @@ export default function NewCasePage() {
 
   const checksDone = checks?.kind === "done";
   const checksOk = checks?.kind === "done" && checks.result.ok;
-  const canAnalyse = !!draft.file && checksOk && liverConfirmed;
+  const canAnalyse = !!draft.file && checksOk && liverConfirmed && deidentified;
   const blocker = !draft.file
     ? t("new.needImage")
     : !checksDone
@@ -124,13 +125,15 @@ export default function NewCasePage() {
         ? t("new.needFix")
         : !liverConfirmed
           ? t("new.needLiver")
-          : null;
+          : !deidentified
+            ? t("new.needDeidentified")
+            : null;
 
   async function analyse() {
     if (!draft.file || !canAnalyse) return;
     setPhase({ kind: "loading" });
     try {
-      const created = await api.createCase(draft.file, draft.report, draft.sameExam, liverConfirmed);
+      const created = await api.createCase(draft.file, draft.report, draft.sameExam, liverConfirmed, deidentified);
       navigate(`/cases/${created.id}`);
     } catch (err) {
       if (err instanceof ApiError && (err.status === 415 || err.status === 422)) {
@@ -330,6 +333,12 @@ export default function NewCasePage() {
           <span>
             <strong>{t("new.sameExam")}</strong>
             <span className="muted small">{t("new.sameExamHint")}</span>
+          </span>
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={deidentified} onChange={(e) => setDeidentified(e.target.checked)} />
+          <span>
+            <strong>{t("new.deidentified")}</strong>
           </span>
         </label>
         <div className="action-row">

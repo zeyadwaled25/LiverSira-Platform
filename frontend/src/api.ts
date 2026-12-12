@@ -182,6 +182,7 @@ export interface CaseSummary {
   same_exam: boolean;
   flag_count: number;
   flag_fields: string[];
+  expires_at?: string | null;
 }
 
 export interface CasePage {
@@ -287,13 +288,15 @@ export const api = {
     form.append("image", image);
     return request<ImageValidation>("/api/cases/validate", { method: "POST", body: form });
   },
-  createCase: (image: File, reportText: string, sameExam: boolean, liverConfirmed = true) => {
+  createCase: (image: File, reportText: string, sameExam: boolean, liverConfirmed = true, deidentified = true) => {
     const form = new FormData();
     form.append("image", image);
     if (reportText.trim()) form.append("report_text", reportText);
     form.append("same_exam", String(sameExam && reportText.trim().length > 0));
     // The server refuses a case without it (no model checks the organ); the button needs the tick.
     form.append("liver_confirmed", String(liverConfirmed));
+    // MVP-1: synthetic or de-identified data only; the server records this and refuses a case without it.
+    form.append("deidentified_confirmed", String(deidentified));
     return request<Case>("/api/cases", { method: "POST", body: form });
   },
   cases: (params: { flagged?: boolean; q?: string; limit?: number; offset?: number }) =>
@@ -301,4 +304,7 @@ export const api = {
   getCase: (id: number) => request<Case>(`/api/cases/${id}`),
   caseImage: async (id: number) => (await send(`/api/cases/${id}/image`)).blob(),
   removeCase: (id: number) => request<void>(`/api/cases/${id}`, { method: "DELETE" }),
+  exportMe: async () => (await send("/api/auth/me/export")).blob(),
+  deleteMe: (password: string) =>
+    request<void>("/api/auth/me", { method: "DELETE", body: JSON.stringify({ password }) }),
 };

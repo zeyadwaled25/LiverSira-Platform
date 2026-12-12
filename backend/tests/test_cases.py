@@ -109,8 +109,10 @@ def image_bytes(fmt="PNG"):
     return buf.getvalue()
 
 
-def post_case(client, report=None, same_exam=True, fmt="PNG", name="scan.png", liver_confirmed=True):
-    data = {"same_exam": str(same_exam).lower(), "liver_confirmed": str(liver_confirmed).lower()}
+def post_case(client, report=None, same_exam=True, fmt="PNG", name="scan.png", liver_confirmed=True,
+              deidentified=True):
+    data = {"same_exam": str(same_exam).lower(), "liver_confirmed": str(liver_confirmed).lower(),
+            "deidentified_confirmed": str(deidentified).lower()}
     if report is not None:
         data["report_text"] = report
     return client.post("/api/cases", files={"image": (name, image_bytes(fmt), "image/png")}, data=data)
@@ -261,7 +263,8 @@ def test_cases_are_saved_private_listed_and_deletable():
     assert again == first
     image = client.get(f"/api/cases/{first['id']}/image")
     assert image.status_code == 200 and image.headers["content-type"] == "image/png"
-    assert image.content == image_bytes()
+    # The stored copy is re-encoded without metadata (Slice 2): same pixels, not the same bytes.
+    assert Image.open(io.BytesIO(image.content)).tobytes() == Image.open(io.BytesIO(image_bytes())).tobytes()
 
     other = TestClient(client.app)
     r = other.post("/api/auth/register", json={"email": "sam@example.com", "full_name": "Sam", "password": "secret123"})

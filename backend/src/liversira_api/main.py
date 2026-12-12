@@ -6,6 +6,7 @@
 import logging
 import re
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, status
@@ -31,7 +32,21 @@ Authorize button here, then send `Authorization: Bearer <token>`.
 
 def create_app(settings: Settings | None = None, models: Models | None = None) -> FastAPI:
     settings = settings or get_settings()
-    app = FastAPI(title="LiverSira AI API", version="0.1.0", description=DESCRIPTION)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        # Research-demo retention (Slice 2): delete expired cases now, then every hour.
+        worker = None
+        if settings.demo_retention_days > 0:
+            from liversira_api.retention import RetentionWorker
+
+            worker = RetentionWorker(app.state.database)
+            worker.start()
+        yield
+        if worker:
+            worker.stop()
+
+    app = FastAPI(title="LiverSira AI API", version="0.1.0", description=DESCRIPTION, lifespan=lifespan)
     app.state.settings = settings
     app.state.database = Database(settings.database_url)
     if settings.production:

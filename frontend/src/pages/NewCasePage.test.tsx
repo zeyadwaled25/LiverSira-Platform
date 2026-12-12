@@ -68,6 +68,9 @@ test("analysis waits for the image checks and the liver confirmation", async () 
   expect(screen.getAllByText("Heuristic").length).toBeGreaterThan(0);
   expect(analyse()).toBeDisabled();
   fireEvent.click(screen.getByLabelText("I confirm this image shows the liver"));
+  expect(analyse()).toBeDisabled();
+  expect(screen.getByText("Confirm that the data has no patient identifiers.")).toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText(/synthetic or de-identified/));
   expect(analyse()).toBeEnabled();
 });
 
@@ -100,7 +103,7 @@ test("an image can be pasted, and a file that is not a JPG or PNG is refused", a
   expect(api.validateImage).toHaveBeenCalled();
 });
 
-test("the liver confirmation is sent with the case", async () => {
+test("the liver confirmation and the data attestation are sent with the case", async () => {
   vi.spyOn(api, "validateImage").mockResolvedValue(GOOD);
   const create = vi.spyOn(api, "createCase").mockReturnValue(new Promise(() => {}));
   setup();
@@ -108,8 +111,9 @@ test("the liver confirmation is sent with the case", async () => {
     fireEvent.change(screen.getByTestId("image-input"), { target: { files: [png()] } });
   });
   fireEvent.click(screen.getByLabelText("I confirm this image shows the liver"));
+  fireEvent.click(screen.getByLabelText(/synthetic or de-identified/));
   await act(async () => {
     fireEvent.click(analyse());
   });
-  expect(create).toHaveBeenCalledWith(expect.any(File), "", expect.any(Boolean), true);
+  expect(create).toHaveBeenCalledWith(expect.any(File), "", expect.any(Boolean), true, true);
 });

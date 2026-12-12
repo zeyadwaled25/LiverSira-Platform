@@ -124,6 +124,22 @@ Docker image, runs `python -m liversira_api.migrate` before the API, which
 In production the API also refuses to start on a database that is not at the newest migration, and
 it never creates tables itself (in development it still does, for a quick local SQLite database).
 
+Migrations added by the audit plan (all additive, each with a working downgrade):
+`0002` inference records and model versions (existing cases are backfilled as `legacy_partial`),
+`0003` image assets (existing images are copied and hash-checked; `cases.image_data` keeps them),
+`0004` roles, account status, token version and audit events, `0005` doctor profiles and
+verification, `0006` patients, consent and CareLink, `0007` clinical reviews, decisions and patient
+reports. Take a Neon branch before deploying them (see *Changing the schema*).
+
+## Research-demo data protection
+
+The public demo has open sign-up, so its data rules are enforced by the server, not by a hint:
+every case needs the uploader's confirmation that the data is synthetic or de-identified, images are
+stored without metadata, and the Space should set **`LIVERSIRA_DEMO_RETENTION_DAYS`** (for example
+`7`) so cases are deleted when they expire. Give existing cases an expiry once with
+`python -m liversira_api.retention --backfill`. To stop new sign-ups, set
+`LIVERSIRA_REGISTRATION_OPEN=false` (decision N-03).
+
 ### Changing the schema
 
 After changing `backend/src/liversira_api/models.py`:

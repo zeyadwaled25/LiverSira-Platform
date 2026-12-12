@@ -1139,3 +1139,46 @@ form label {
 .version-row {
   display: contents;
 }
+
+/* Account, verification and admin screens (audit Slices 2-6) */
+.btn.danger {
+  background: #b91c1c;
+  border-color: #b91c1c;
+  color: #fff;
+}
+.btn.danger:hover:not(:disabled) {
+  background: #991b1b;
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-width: 28rem;
+}
+.stack input,
+.stack select,
+.stack textarea {
+  font: inherit;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--border, #cbd5e1);
+  border-radius: 8px;
+}
+.status-pill {
+  display: inline-block;
+  padding: 0.1rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  background: #e2e8f0;
+}
+.status-pill.ok {
+  background: #dcfce7;
+  color: #14532d;
+}
+.status-pill.warn {
+  background: var(--flag-bg);
+  color: var(--flag-text);
+}
+.admin-table td,
+.admin-table th {
+  vertical-align: top;
+}

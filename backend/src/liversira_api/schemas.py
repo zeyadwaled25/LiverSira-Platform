@@ -40,6 +40,12 @@ class LoginRequest(BaseModel):
     password: str = Field(..., min_length=1)
 
 
+class DeleteAccountRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    password: str = Field(..., min_length=1, description="The account's password, asked again")
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -133,6 +139,7 @@ class CaseSummary(BaseModel):
     same_exam: bool
     flag_count: int
     flag_fields: list[str]
+    expires_at: datetime | None = Field(default=None, description="When the demo retention deletes the case")
 
 
 class InferenceSummary(BaseModel):
@@ -176,6 +183,8 @@ class CaseOut(BaseModel):
     visibility_state: str = "PRIVATE"
     case_type: str = "research"
     review_state: str = "NOT_STARTED"
+    data_attestation: str | None = Field(default=None, description="What the uploader confirmed about the data")
+    expires_at: datetime | None = Field(default=None, description="When the demo retention deletes the case")
     inferences: list[InferenceSummary] = Field(default_factory=list,
                                                description="The immutable AI inference records of this case")
 

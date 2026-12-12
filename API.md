@@ -38,6 +38,8 @@ checkpoint (see the NLP section of the LiverSira-AI README).
 | `LIVERSIRA_ML_ROOT` | `ml/` | A LiverSira-AI checkout: frozen code and model files |
 | `LIVERSIRA_STATIC_DIR` | unset | The built web app (`frontend/dist`). When set, the API serves it too, on the same origin (the Docker image does this) |
 | `LIVERSIRA_LEGACY_PREDICTIONS_ENABLED` | `false` | Turns the retired `POST /api/predictions/*` writes back on (they skip the image checks; audit F-03) |
+| `LIVERSIRA_DEMO_RETENTION_DAYS` | `0` | Research-demo retention: new cases are deleted this many days after they were made (hourly, and by `python -m liversira_api.retention`). `0` keeps them |
+| `LIVERSIRA_REGISTRATION_OPEN` | `true` | `false` closes sign-up (403); existing accounts still sign in |
 | `LIVERSIRA_AI_COMMIT` | unset | The LiverSira-AI commit, recorded with each inference when `ml/` has neither `.git` nor an `AI_COMMIT` file |
 
 The web app reads `VITE_API_URL` at build time when the API is on another origin.
@@ -55,13 +57,15 @@ routes need `Authorization: Bearer <token>`, and each user sees only their own c
 | POST | `/api/auth/login` | `{email, password}` → token. 401 on a wrong e-mail or password (same answer for both) |
 | POST | `/api/auth/token` | The same sign-in as a form, for `/docs` |
 | GET | `/api/auth/me` | The signed-in user |
+| GET | `/api/auth/me/export` | A zip of the user's own data: account, cases (review content, report, inference records, image) and legacy predictions |
+| DELETE | `/api/auth/me` | `{password}` → 204. Deletes the account with all its cases, images, reports, records and predictions. 401 on a wrong password |
 | GET | `/api/models` | The two models, whether each is loaded or unavailable, and their versions (`version`, `version_label`, `validation_status`), read from the AI package's frozen files. The reason a model is unavailable is only in the server log |
-| POST | `/api/cases` | Multipart `image` (JPG or PNG), `liver_confirmed` (must be `true`: no model checks the organ, 422 otherwise), optional `report_text`, `same_exam` (bool). Runs both models, builds the Case review content and saves the case with its image and one immutable inference record per model run (`inferences`). 413 too large, 415 not a JPG/PNG, 503 image model missing. A missing report model does not fail the case: its `report.status` is `unavailable` |
+| POST | `/api/cases` | Multipart `image` (JPG or PNG), `liver_confirmed` (must be `true`: no model checks the organ, 422 otherwise), `deidentified_confirmed` (must be `true`: the data is synthetic or de-identified, recorded as `data_attestation`), optional `report_text`, `same_exam` (bool). Runs both models, builds the Case review content and saves the case with its image and one immutable inference record per model run (`inferences`). 413 too large, 415 not a JPG/PNG, 503 image model missing. A missing report model does not fail the case: its `report.status` is `unavailable` |
 | GET | `/api/cases/{id}/inferences` | The case's inference records with their provenance: artifact checksums, calibration and preprocessing versions, the pipeline's own `versions`, the liver-text filter the Platform ran (`upstream_preprocessing`), the input's SHA-256 and checks, the runtime (torch, device), the AI commit and the request's correlation ID |
 | POST | `/api/cases/validate` | Multipart `image`. Checks the image before analysis and stores nothing (see *Image checks*) |
 | GET | `/api/cases` | The user's cases, newest first: `flagged` (true/false), `q` (image file name), `limit`, `offset` |
 | GET | `/api/cases/{id}` | One case, as `POST` returned it |
-| GET | `/api/cases/{id}/image` | The case's image as uploaded |
+| GET | `/api/cases/{id}/image` | The case's stored image: re-encoded without metadata (EXIF, text chunks), orientation applied. Cases saved before migration 0003: as uploaded |
 | DELETE | `/api/cases/{id}` | Delete the case with its image and report |
 | POST | `/api/predictions/image` | **Retired** (410) unless `LIVERSIRA_LEGACY_PREDICTIONS_ENABLED`: use `/api/cases`. Multipart `file` and optional `patient_label`; skips the image checks |
 | POST | `/api/predictions/report` | **Retired** (410) unless enabled. `{text, patient_label?}` |
@@ -141,8 +145,12 @@ and `backend/scripts/calibrate_image_checks.py` measures them again.
 report text, the same-examination answer, a summary for the history list, and the Case review
 content with both model outputs as JSON); and `predictions` (kind, label, summary, score, review
 flag, the model output as JSON, the report text or the image's file name and SHA-256: images sent
-to `/api/predictions/image` are not stored). Deleting a case deletes its image. There is no account
-deletion endpoint yet (audit finding F-17; planned in Slice 2).
+to `/api/predictions/image` are not stored). Images are in `image_assets` (`storage/`, database
+backend), without metadata; the hash of the upload the model read is kept as `original_sha256`.
+Burned-in text in the pixels is not removed, which is why each upload needs the de-identification
+confirmation. Deleting a case deletes its image and records; `DELETE /api/auth/me` deletes an
+account with everything in it, and `GET /api/auth/me/export` downloads it first. With
+`LIVERSIRA_DEMO_RETENTION_DAYS` set, cases are also deleted when they expire.
 The New case screen asks users not to include names or patient IDs.
 
 ## Tests

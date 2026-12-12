@@ -115,7 +115,8 @@ def main() -> None:
         status, body, _ = c.multipart("/api/cases/validate", {}, "image", args.image)
         check(status == 200, "image checks", body)
         print("      checks: " + ", ".join(f"{x['id']}={x['status']}" for x in body["checks"]))
-        status, case, _ = c.multipart("/api/cases", {"same_exam": "false", "liver_confirmed": "true"}, "image",
+        status, case, _ = c.multipart("/api/cases", {"same_exam": "false", "liver_confirmed": "true",
+                                       "deidentified_confirmed": "true"}, "image",
                                       args.image)
         check(status == 201, "case analysed", case)
         print(f"      image: {case['image']['status']} {case['image'].get('label')}")

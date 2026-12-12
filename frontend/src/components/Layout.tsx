@@ -49,6 +49,7 @@ export default function Layout() {
           </NavLink>
           <NavLink to="/history">{t("nav.history")}</NavLink>
           <NavLink to="/about">{t("nav.about")}</NavLink>
+          <NavLink to="/account">{t("nav.account")}</NavLink>
         </nav>
         <div className="account">
           <LanguageSwitch />
