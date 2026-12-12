@@ -131,6 +131,7 @@ export default function CaseReviewPage() {
       <div className="case-top">
         <FlagBanner data={data} onReveal={reveal} />
         {data.report !== null && !data.same_exam && <NotComparedNote />}
+        {data.same_exam && data.same_exam_basis && <InfoNote>{t("case.sameExamBasis")}</InfoNote>}
         <DeidentifiedNote data={data} />
       </div>
 
@@ -168,11 +169,16 @@ export default function CaseReviewPage() {
 /** What the server removed from the report automatically, so the doctor knows why "[NAME]" appears. */
 function DeidentifiedNote({ data }: { data: Case }) {
   const { t } = useI18n();
-  const removed = Object.entries(data.deidentification?.removed ?? {}).filter(([, n]) => n > 0);
-  if (removed.length === 0) return null;
+  if (!data.deidentification) return null;
+  const removed = Object.entries(data.deidentification.removed ?? {}).filter(([, n]) => n > 0);
   const parts = removed.map(([kind, n]) => {
     const key = `deid.${kind}`;
     return t("deid.item", { n, kind: hasKey(key) ? t(key) : kind });
   });
-  return <InfoNote>{t("deid.removed", { items: parts.join(t("deid.sep")) })}</InfoNote>;
+  return (
+    <InfoNote>
+      {removed.length > 0 && <>{t("deid.removed", { items: parts.join(t("deid.sep")) })} </>}
+      {t("deid.burnedIn")}
+    </InfoNote>
+  );
 }

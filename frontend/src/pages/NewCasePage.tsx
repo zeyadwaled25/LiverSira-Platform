@@ -6,7 +6,7 @@ import { useCaseDraft } from "../caseDraft";
 import { useI18n } from "../i18n";
 import CameraDialog from "../components/CameraDialog";
 import ImageChecks, { type ChecksState } from "../components/ImageChecks";
-import { BlockedIcon, CameraIcon, CheckIcon, FileIcon, UploadIcon } from "../components/Icons";
+import { BlockedIcon, CameraIcon, CheckIcon, FileIcon, UploadIcon, WarningIcon, InfoIcon } from "../components/Icons";
 
 const MAX_MB = 10;
 const MAX_REPORT = 20000;
@@ -334,8 +334,11 @@ export default function NewCasePage() {
           <li>
             <CheckIcon /> <span>{t("auto.deid")}</span>
           </li>
-          <li>
-            <CheckIcon />{" "}
+          <li className="warn">
+            <WarningIcon /> <span>{t("auto.burnedIn")}</span>
+          </li>
+          <li className="info">
+            <InfoIcon />{" "}
             <span>{hasReport ? (draft.sameExam ? t("auto.sameExam") : t("auto.separate")) : t("auto.noReport")}</span>
             {hasReport && (
               <button type="button" className="link-btn small" onClick={() => setSameExam(!draft.sameExam)}>

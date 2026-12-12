@@ -150,3 +150,100 @@ def _scan():
     from test_cases import scan_bytes
 
     return scan_bytes()
+
+
+# ── review follow-ups: the environment default, CareLink guarantees, re-verification ──
+
+def test_patient_features_are_on_in_development_and_off_in_production_unless_set():
+    from liversira_api.config import load_settings
+
+    prod = {"LIVERSIRA_ENV": "production", "LIVERSIRA_JWT_SECRET": "x" * 40}
+    assert Settings().phase2_registry is True and Settings(environment="production").phase2_registry is False
+    assert load_settings({"LIVERSIRA_JWT_SECRET": "x" * 40}).phase2_registry is True
+    assert load_settings(prod).phase2_registry is False
+    assert load_settings(prod | {"LIVERSIRA_PHASE2_REGISTRY": "true"}).phase2_registry is True
+    assert load_settings({"LIVERSIRA_PHASE2_REGISTRY": "false"}).phase2_registry is False
+
+
+def _linked_by_email(app, doctor, email="pat@example.com"):
+    patient = patient_sign_up(app, email)
+    row = doctor.post("/api/patients/link", json={"email": email}).json()
+    link_id = patient.get("/api/me/care-links").json()[0]["id"]
+    r = patient.post(f"/api/me/care-links/{link_id}/accept", json={"consent": True, "consent_version": VERSION})
+    assert r.status_code == 200, r.text
+    return patient, row["id"], link_id
+
+
+def test_an_email_request_keeps_no_token_and_expires():
+    from datetime import timedelta
+
+    from liversira_api.identity.patients import now
+    from liversira_api.models import CareLink
+
+    app, admin, doctor = setup()
+    patient = patient_sign_up(app)
+    doctor.post("/api/patients/link", json={"email": "pat@example.com"})
+    with app.state.database.sessions() as db:
+        link = db.scalars(__import__("sqlalchemy").select(CareLink)).one()
+        assert link.invite_token_hash is None and link.status == "INVITED"
+        link.invite_expires_at = now() - timedelta(minutes=1)
+        db.commit()
+        link_id = link.id
+    r = patient.post(f"/api/me/care-links/{link_id}/accept", json={"consent": True, "consent_version": VERSION})
+    assert r.status_code == 409
+    assert patient.get("/api/me/care-links").json()[0]["status"] == "EXPIRED"
+
+
+def test_revoking_stops_access_to_the_patient_and_their_cases_at_once():
+    app, admin, doctor = setup()
+    patient, patient_id, link_id = _linked_by_email(app, doctor)
+    case = doctor.post("/api/cases", files={"image": ("a.png", _scan(), "image/png")},
+                       data={"patient_id": str(patient_id)}).json()
+    assert doctor.get(f"/api/cases/{case['id']}").status_code == 200
+    assert patient.post(f"/api/me/care-links/{link_id}/revoke", json={}).json()["status"] == "REVOKED"
+    assert doctor.get(f"/api/patients/{patient_id}").status_code == 404
+    assert doctor.get(f"/api/cases/{case['id']}").status_code == 404
+    assert doctor.get("/api/cases").json()["total"] == 0
+    assert doctor.get("/api/dashboard").json()["patients_linked"] == 0
+    r = doctor.post("/api/cases", files={"image": ("a.png", _scan(), "image/png")},
+                    data={"patient_id": str(patient_id)})
+    assert r.status_code == 404  # no new case for them either
+
+
+def test_cases_never_move_to_another_doctor_of_the_same_patient():
+    app, admin, doctor = setup()
+    other = verified_doctor(app, admin, "other@example.com")
+    patient, patient_id, _ = _linked_by_email(app, doctor)
+    link_id = patient.get("/api/me/care-links").json()[0]["id"]
+    case = doctor.post("/api/cases", files={"image": ("a.png", _scan(), "image/png")},
+                       data={"patient_id": str(patient_id)}).json()
+    other.post("/api/patients/link", json={"email": "pat@example.com"})
+    second = [link for link in patient.get("/api/me/care-links").json() if link["id"] != link_id][0]
+    patient.post(f"/api/me/care-links/{second['id']}/accept", json={"consent": True, "consent_version": VERSION})
+    assert other.get(f"/api/patients/{patient_id}").json()["access"] is True
+    # Linked to the same patient, the second doctor still sees none of the first doctor's cases.
+    assert other.get(f"/api/cases/{case['id']}").status_code == 404
+    assert other.get(f"/api/cases?patient_id={patient_id}").json()["total"] == 0
+    assert other.get(f"/api/cases/{case['id']}/review").status_code == 404
+    # Ending the first doctor's care does not hand the case over either.
+    doctor.post(f"/api/care-links/{link_id}/end", json={})
+    assert other.get(f"/api/cases/{case['id']}").status_code == 404
+
+
+def test_a_doctor_cannot_verify_themselves_and_credential_changes_go_back_to_review():
+    app, admin, doctor = setup()
+    patient, patient_id, _ = _linked_by_email(app, doctor)
+    profile = doctor.get("/api/doctor/profile").json()
+    fields = {k: profile[k] for k in ("license_number", "license_authority", "specialty", "institution")}
+    assert doctor.put("/api/doctor/profile", json=fields | {"verification_status": "APPROVED"}).status_code == 422
+    me = doctor.get("/api/auth/me").json()
+    assert doctor.post(f"/api/admin/verifications/{me['id']}/decision",
+                       json={"decision": "approve", "reason": "approving myself"}).status_code == 403
+    # A new licence number: back to PENDING, and patient access pauses until an admin approves again.
+    r = doctor.put("/api/doctor/profile", json=fields | {"license_number": "EG-99999"})
+    assert r.status_code == 200 and r.json()["verification_status"] == "PENDING"
+    assert doctor.get(f"/api/patients/{patient_id}").status_code == 404
+    assert "patients:invite" not in doctor.get("/api/auth/me").json()["capabilities"]
+    assert doctor.post("/api/doctor/profile/submit").status_code == 409  # already waiting: no shortcut
+    admin.post(f"/api/admin/verifications/{me['id']}/decision", json={"decision": "approve", "reason": "re-checked licence"})
+    assert doctor.get(f"/api/patients/{patient_id}").json()["access"] is True

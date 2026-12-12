@@ -133,7 +133,12 @@ function Accounts() {
   useEffect(load, [load]);
   return (
     <section className="card about-card">
-      <input placeholder={t("admin.search")} aria-label={t("admin.search")} value={q} onChange={(e) => setQ(e.target.value)} />
+      <input
+        placeholder={t("admin.search")}
+        aria-label={t("admin.search")}
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+      />
       {error && (
         <div className="banner flag" role="alert">
           {error}
@@ -164,7 +169,11 @@ function Accounts() {
                   <button
                     className="btn small"
                     onClick={() =>
-                      act(a.id, (r) => api.setAccountStatus(a.id, a.account_status === "ACTIVE" ? "SUSPENDED" : "ACTIVE", r), load)
+                      act(
+                        a.id,
+                        (r) => api.setAccountStatus(a.id, a.account_status === "ACTIVE" ? "SUSPENDED" : "ACTIVE", r),
+                        load,
+                      )
                     }
                   >
                     {a.account_status === "ACTIVE" ? t("admin.suspend") : t("admin.reactivate")}

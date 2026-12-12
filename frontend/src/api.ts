@@ -158,7 +158,14 @@ export interface Case {
   liver_confirmed?: boolean | null;
   data_attestation?: string | null;
   /** What the server removed from the report automatically (null on older cases). */
-  deidentification?: { version: string; removed: Record<string, number>; image_metadata_stripped: boolean } | null;
+  deidentification?: {
+    version: string;
+    removed: Record<string, number>;
+    image_metadata_stripped: boolean;
+    image_burned_in_text?: "not_checked";
+  } | null;
+  /** What "same examination" rests on: the uploader's statement; the system never verifies it. */
+  same_exam_basis?: { same_exam: boolean; source: "uploader_statement"; verified_by_system: false } | null;
   visibility_state?: string;
   case_type?: string;
   review_state?: string;

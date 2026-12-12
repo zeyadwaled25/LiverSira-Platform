@@ -72,7 +72,7 @@ always `false` in this code, so no screen can appear for them by accident.
 | N-09 AI public interface | Not requested yet: the adapter uses the package as is and records the runtime per inference | `ai/adapter.py` |
 | N-10 scope documents | Baseline summary committed; the full text should replace it | `docs/architecture/` |
 | N-11 NLP on ultrasound reports | Kept, `RESEARCH_ONLY`, with the CT caveat | — |
-| N-12 burned-in identifiers | Report identifiers removed automatically by rules (`deid_rules_v1`) before analysis and storage; image metadata stripped; no OCR claims for text burned into the image | `deidentify.py` |
+| N-12 burned-in identifiers | Report text: identifiers removed by rules, English and Arabic (`deid_rules_v2`). Image metadata: stripped. Text burned into the pixels: **not checked**, recorded as `not_checked` and shown to the doctor; no OCR claims | `deidentify.py` |
 | N-13 synchronous inference | Synchronous; each attempt recorded with its status | — |
 
 ## Roles, dashboard and linking (December 2026 update)
@@ -82,18 +82,23 @@ always `false` in this code, so no screen can appear for them by accident.
   My care, Administration).
 - **Doctor dashboard** (`GET /api/dashboard`): counts, what waits for review and the newest cases.
 - **Verification** disappears once approved: the request screen redirects to Account details, which
-  shows the professional details and a Verified mark (also in the account menu and on the dashboard).
+  shows the approved licence details and a Verified mark (also in the account menu and on the
+  dashboard). Updating the licence, issuer or specialty from there sends the account back to PENDING
+  (D-07): patients pause until an administrator approves again. Only an administrator approves.
 - **Account menu:** the name and avatar open a menu (Account details, verification while needed,
   About the model, language, sign out); the Account and About links left the main navigation.
 - **Patients:** patients can sign up; a verified doctor links to them by e-mail and the patient accepts
   with consent from My care. A linked patient has a page with their examinations and a "New case for
   this patient" button.
-- **New case:** nothing to tick. The organ check, the removal of identifiers and the same-examination
-  default are automatic.
+- **New case:** nothing to tick. The organ check (from the frame type, heuristic) and the removal of
+  report identifiers are automatic; the image's burned-in text is not checked and the page says so.
+  "Same examination" defaults to the uploader's statement and is never verified by the system.
+- **Patient features by environment:** on in development, off in production unless
+  `LIVERSIRA_PHASE2_REGISTRY=true`.
 
 ## The Phase 2 features (test data only)
 
-1. They are on by default (`LIVERSIRA_PHASE2_REGISTRY`, set it to `false` to hide them). Nothing else changes for research cases.
+1. They are on in development and off in production. A demo deployment sets `LIVERSIRA_PHASE2_REGISTRY=true` (on the Space: Settings, Variables). Nothing else changes for research cases.
 2. Provision an admin, have a doctor fill in their profile and ask for verification, approve it.
 3. The doctor opens **Patients**, adds a synthetic patient (the tick is required) and gives the
    one-time invitation link to the test patient, who creates their account with consent.

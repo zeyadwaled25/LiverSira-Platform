@@ -70,7 +70,9 @@ test("analysis waits only for the image checks: nothing has to be ticked", async
   expect(screen.getByText(/looks zoomed or cropped/)).toBeInTheDocument();
   expect(screen.getAllByText("Heuristic").length).toBeGreaterThan(0);
   expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-  expect(screen.getByText(/removed from the report/)).toBeInTheDocument();
+  expect(screen.getByText(/removed by rules, in English and Arabic/)).toBeInTheDocument();
+  // Never presented as a safe image: text printed on the scan is not checked.
+  expect(screen.getByText(/text printed on the image itself .* is not removed or checked/)).toBeInTheDocument();
   expect(analyse()).toBeEnabled();
 });
 
@@ -113,7 +115,9 @@ test("a report is compared as the same examination unless the doctor says it is 
   fireEvent.change(screen.getByLabelText(/report/i, { selector: "textarea" }), {
     target: { value: "FINDINGS: one lesion." },
   });
-  expect(screen.getByText("The image and the report are compared as one examination.")).toBeInTheDocument();
+  expect(
+    screen.getByText(/does not check that the image and the report are from the same patient/),
+  ).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Not the same examination?" }));
   expect(screen.getByText(/shown separately/)).toBeInTheDocument();
   await act(async () => {

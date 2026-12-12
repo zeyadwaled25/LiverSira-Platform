@@ -96,7 +96,7 @@ test("C1: no flags, confirmed examination, count quoted from the report", () => 
   const data = makeCase();
   renderIn(<FlagBanner data={data} />);
   expect(screen.getByRole("status")).toHaveTextContent(
-    "No review flags for this case. Image and report were confirmed as the same examination.",
+    "No review flags for this case. Image and report were added as the same examination (not verified by the system).",
   );
   const { container } = renderIn(<ReportCard data={data} onAddReport={() => {}} />);
   expect(screen.getByText("Inferred from the whole report — read the report text")).toBeInTheDocument();

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { api, tokenStore, type User } from "../api";
+import { api, tokenStore, type DoctorProfile, type User } from "../api";
 import App from "../App";
 import { AuthProvider } from "../auth";
 import { CaseDraftProvider } from "../caseDraft";
@@ -13,7 +13,7 @@ afterEach(() => {
   tokenStore.clear();
 });
 
-async function renderAs(user: User, path = "/") {
+async function renderAs(user: User, path = "/", profile?: Partial<DoctorProfile>) {
   tokenStore.set("token");
   vi.spyOn(api, "me").mockResolvedValue(user);
   vi.spyOn(api, "dashboard").mockResolvedValue({
@@ -40,6 +40,7 @@ async function renderAs(user: User, path = "/") {
     submitted_at: null,
     decided_at: null,
     history: [],
+    ...profile,
   });
   await act(async () => {
     render(
@@ -250,4 +251,33 @@ test("a verified doctor links a patient account by e-mail", async () => {
   });
   expect(link).toHaveBeenCalledWith("pat@example.com");
   expect(screen.getByText(/Request sent/)).toBeInTheDocument();
+});
+
+test("a verified doctor sees their approved licence and a change goes back to review", async () => {
+  const approved = {
+    license_number: "EG-12345",
+    license_authority: "Egyptian Medical Syndicate",
+    specialty: "Hepatology",
+    verification_status: "APPROVED" as const,
+    decided_at: "2026-12-12T00:00:00Z",
+  };
+  const save = vi.spyOn(api, "saveDoctorProfile").mockResolvedValue({} as never);
+  await renderAs({ ...base, role: "DOCTOR", verification_status: "APPROVED" }, "/account", approved);
+  expect(screen.getByText("EG-12345")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Update licence details" }));
+  // Only the institution: saved as is, no review.
+  fireEvent.change(screen.getByLabelText("Hospital or centre (optional)"), { target: { value: "Kasr Al Ainy" } });
+  expect(screen.queryByText(/sends your account back to an administrator/)).not.toBeInTheDocument();
+  // A new licence number: the doctor is told it goes back to review before saving.
+  fireEvent.change(screen.getByLabelText("Licence or syndicate number"), { target: { value: "EG-99999" } });
+  expect(screen.getByText(/sends your account back to an administrator/)).toBeInTheDocument();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save and ask for review" }));
+  });
+  expect(save).toHaveBeenCalledWith({
+    license_number: "EG-99999",
+    license_authority: "Egyptian Medical Syndicate",
+    specialty: "Hepatology",
+    institution: "Kasr Al Ainy",
+  });
 });

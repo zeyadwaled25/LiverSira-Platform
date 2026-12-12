@@ -1695,3 +1695,14 @@ a.stat:hover {
     font-size: 13px;
   }
 }
+.auto-list li.warn svg {
+  color: #b45309;
+}
+.auto-list li.info svg {
+  color: var(--action);
+}
+.cred-form {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}

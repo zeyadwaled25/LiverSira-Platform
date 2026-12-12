@@ -209,7 +209,7 @@ def test_the_organ_check_is_automatic_and_a_refusal_is_kept():
     r = client.post("/api/cases", files={"image": ("a.png", scan_bytes(), "image/png")})
     assert r.status_code == 201, r.text
     case = r.json()
-    assert case["liver_confirmed"] is True and case["data_attestation"].startswith("auto_deidentified:")
+    assert case["liver_confirmed"] is True and case["data_attestation"].startswith("report_rules_only:")
     record = client.get(f"/api/cases/{case['id']}/inferences").json()[0]
     assert record["input_validation"]["liver_check"] == "automatic"
 

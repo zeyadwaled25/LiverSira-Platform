@@ -129,6 +129,7 @@ export default function AccountPage() {
               )}
             </dl>
           )}
+          {verified && profile?.license_number && <CredentialsEditor profile={profile} onSaved={setProfile} />}
         </section>
       )}
       <section className="card about-card">
@@ -193,5 +194,84 @@ export default function AccountPage() {
         </div>
       )}
     </div>
+  );
+}
+
+/** A verified doctor updates their licence details. A new licence, issuer or specialty goes back to an
+ * administrator (re-verification); the doctor can never set their own status. */
+function CredentialsEditor({ profile, onSaved }: { profile: DoctorProfile; onSaved: (p: DoctorProfile) => void }) {
+  const { t } = useI18n();
+  const { refresh } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [form, setForm] = useState({
+    license_number: profile.license_number ?? "",
+    license_authority: profile.license_authority ?? "",
+    specialty: profile.specialty ?? "",
+    institution: profile.institution ?? "",
+  });
+  const credentialsChanged =
+    form.license_number.trim() !== (profile.license_number ?? "") ||
+    form.license_authority.trim() !== (profile.license_authority ?? "") ||
+    form.specialty.trim() !== (profile.specialty ?? "");
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      const saved = await api.saveDoctorProfile({ ...form, institution: form.institution || null });
+      onSaved(saved);
+      setOpen(false);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t("common.error"));
+    }
+  }
+
+  if (!open) {
+    return (
+      <button type="button" className="btn small" onClick={() => setOpen(true)}>
+        {t("account.updateCreds")}
+      </button>
+    );
+  }
+  const field = (key: keyof typeof form, label: string, required = true) => (
+    <>
+      <label htmlFor={`cred-${key}`} className="muted small">
+        {label}
+      </label>
+      <input
+        id={`cred-${key}`}
+        value={form[key]}
+        required={required}
+        onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+      />
+    </>
+  );
+  return (
+    <form className="stack cred-form" onSubmit={save}>
+      {field("license_number", t("verify.license"))}
+      {field("license_authority", t("verify.authority"))}
+      {field("specialty", t("verify.specialty"))}
+      {field("institution", t("verify.institution"), false)}
+      {credentialsChanged && (
+        <div className="banner flag" role="note">
+          {t("account.reverifyWarning")}
+        </div>
+      )}
+      {error && (
+        <div className="banner flag" role="alert">
+          {error}
+        </div>
+      )}
+      <div className="row">
+        <button type="submit" className="btn primary">
+          {credentialsChanged ? t("account.saveAndReverify") : t("verify.save")}
+        </button>
+        <button type="button" className="btn ghost" onClick={() => setOpen(false)}>
+          {t("account.cancel")}
+        </button>
+      </div>
+    </form>
   );
 }

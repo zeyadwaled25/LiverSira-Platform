@@ -85,7 +85,9 @@ def test_identifiers_are_removed_from_the_report_automatically():
     r = post_case(client, report, deidentified=False)
     assert r.status_code == 201, r.text
     case = r.json()
-    assert case["data_attestation"] == "auto_deidentified:deid_rules_v1"
+    assert case["data_attestation"] == "report_rules_only:deid_rules_v2"
+    assert case["deidentification"]["image_burned_in_text"] == "not_checked"
+    assert case["same_exam_basis"] == {"same_exam": True, "source": "uploader_statement", "verified_by_system": False}
     assert case["deidentification"]["removed"] == {"name": 2, "id": 1, "date": 1, "phone": 1}
     with db_of(client) as db:
         stored = db.get(Case, case["id"]).report_text

@@ -304,6 +304,7 @@ def link_by_email(body: LinkByEmailIn, actor: ActorDep, request: Request, db: Db
     e-mail. The link starts INVITED: the patient sees the request under My care and accepts it with
     consent (``/api/me/care-links/{id}/accept``) or declines it. No access before that."""
     _require_inviter(actor)
+    _limit(request, db, "patient_link")  # the answer says whether a patient account exists: rate limited
     user = db.scalar(select(User).where(func.lower(User.email) == body.email.lower()))
     patient = (db.scalar(select(PatientProfile).where(PatientProfile.user_id == user.id))
                if user is not None and user.primary_role == PATIENT and user.account_status == ACTIVE else None)
@@ -319,7 +320,10 @@ def link_by_email(body: LinkByEmailIn, actor: ActorDep, request: Request, db: Db
             raise HTTPException(status.HTTP_409_CONFLICT,
                                 "This patient is already linked to you" if link.status == LINK_ACTIVE
                                 else "A request to this patient is already waiting for their answer")
-    link, _token = invite(db, patient, actor.user_id)  # the token is not used: the patient answers in the app
+    link, _token = invite(db, patient, actor.user_id)
+    # The patient answers signed in to their own account, so no token is needed: none is kept, and none
+    # can be used. The request still expires after the invitation lifetime (7 days).
+    link.invite_token_hash = None
     db.flush()
     audit.record(db, "care_link.request", actor=actor, target_type="care_link", target_id=link.id, request=request,
                  details={"patient_id": patient.id})

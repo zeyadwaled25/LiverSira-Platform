@@ -203,7 +203,10 @@ class CaseOut(BaseModel):
     review_state: str = "NOT_STARTED"
     data_attestation: str | None = Field(default=None, description="What the uploader confirmed about the data")
     deidentification: dict[str, Any] | None = Field(
-        default=None, description="What was removed from the report automatically (null on older cases)")
+        default=None, description="What was removed from the report automatically (null on older cases). "
+                                  "image_burned_in_text is always not_checked: text printed on the image stays")
+    same_exam_basis: dict[str, Any] | None = Field(
+        default=None, description="What same_exam rests on: the uploader's statement, never verified by the system")
     expires_at: datetime | None = Field(default=None, description="When the demo retention deletes the case")
     inferences: list[InferenceSummary] = Field(default_factory=list,
                                                description="The immutable AI inference records of this case")

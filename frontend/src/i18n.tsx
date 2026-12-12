@@ -149,13 +149,13 @@ const en = {
   "case.tabImage": "Image",
   "case.tabReport": "Report",
   "banner.none": "No review flags for this case.",
-  "banner.confirmed": "Image and report were confirmed as the same examination.",
+  "banner.confirmed": "Image and report were added as the same examination (not verified by the system).",
   "banner.flag": "Review flag:",
   "banner.count": "{n} review flags:",
   "banner.one": "1 review flag:",
   "banner.goTo": "Go to field",
   "banner.separateStrong": "Image and report results are shown separately.",
-  "banner.separate": "They were not confirmed as the same examination, so they are not compared.",
+  "banner.separate": "They were not added as the same examination, so they are not compared.",
 
   // image card
   "image.title": "Image",
@@ -495,7 +495,8 @@ const en = {
   "care.decline": "Decline",
   "account.details": "Account",
   "account.professional": "Professional details",
-  "account.verifiedText": "Your account is verified. To change your licence or specialty, contact the administrator.",
+  "account.verifiedText":
+    "Your account is verified with the details below. A change to the licence, issuer or specialty goes back to an administrator for review.",
   "account.verifiedOn": "Verified on",
   "deid.removed": "Removed automatically from the report before analysis: {items}.",
   "deid.item": "{n} {kind}",
@@ -507,14 +508,26 @@ const en = {
   "deid.email": "e-mail address(es)",
   "deid.address": "address(es)",
   "auto.title": "Done automatically",
-  "auto.organ": "The organ check runs with the image checks: a frame that looks like a B-mode scan passes.",
+  "auto.organ":
+    "Organ: judged only from the frame type (heuristic). No model identifies the organ, so upload liver scans only.",
   "auto.deid":
-    "Names, IDs, dates, phone numbers and e-mails are removed from the report, and the image's metadata is stripped.",
-  "auto.sameExam": "The image and the report are compared as one examination.",
+    "Report: names, IDs, dates, phone numbers and e-mails are removed by rules, in English and Arabic. A name written with no label or title may be missed.",
+  "auto.sameExam":
+    "Compared as one examination because you are adding them together. The system does not check that the image and the report are from the same patient or visit.",
   "auto.separate": "The image and the report are shown separately, with no comparison.",
   "auto.noReport": "No report: only the image is analysed.",
   "auto.notSame": "Not the same examination?",
   "auto.isSame": "Compare them",
+  "auto.burnedIn":
+    "Image: its metadata is removed, but text printed on the image itself (a name or ID on the scan) is not removed or checked. Crop it out or use another image.",
+  "deid.burnedIn": "Image metadata was removed; text printed on the image itself was not checked.",
+  "case.sameExamBasis":
+    "Compared because the image and report were added as one examination. The system did not verify that they are from the same patient or visit.",
+  "account.updateCreds": "Update licence details",
+  "account.reverifyWarning":
+    "Changing the licence number, issuer or specialty sends your account back to an administrator for review. Until it is approved again, your patients and patient reports are paused.",
+  "account.saveAndReverify": "Save and ask for review",
+  "account.cancel": "Cancel",
 } as const;
 
 export type Key = keyof typeof en;
@@ -656,13 +669,13 @@ const ar: Record<Key, string> = {
   "case.tabImage": "الصورة",
   "case.tabReport": "التقرير",
   "banner.none": "لا توجد تنبيهات مراجعة لهذه الحالة.",
-  "banner.confirmed": "تم التأكيد على أن الصورة والتقرير من نفس الفحص.",
+  "banner.confirmed": "أُضيفت الصورة والتقرير كفحص واحد (النظام لم يتحقق من ذلك).",
   "banner.flag": "تنبيه مراجعة:",
   "banner.count": "{n} تنبيهات مراجعة:",
   "banner.one": "تنبيه مراجعة واحد:",
   "banner.goTo": "انتقل إلى الحقل",
   "banner.separateStrong": "تُعرض نتيجتا الصورة والتقرير منفصلتين.",
-  "banner.separate": "لم يتم التأكيد على أنهما من نفس الفحص، لذلك لا تتم المقارنة بينهما.",
+  "banner.separate": "لم يُضافا كفحص واحد، لذلك لا تتم المقارنة بينهما.",
 
   "image.title": "الصورة",
   "image.resultLabel": "نتيجة الصورة · نموذج بحثي",
@@ -988,7 +1001,8 @@ const ar: Record<Key, string> = {
   "care.decline": "رفض",
   "account.details": "الحساب",
   "account.professional": "البيانات المهنية",
-  "account.verifiedText": "حسابك موثّق. لتغيير رقم الترخيص أو التخصص تواصل مع المسؤول.",
+  "account.verifiedText":
+    "حسابك موثّق بالبيانات التالية. أي تغيير في رقم الترخيص أو جهة الإصدار أو التخصص يعود لمراجعة المسؤول.",
   "account.verifiedOn": "تاريخ التوثيق",
   "deid.removed": "حُذف تلقائيًا من التقرير قبل التحليل: {items}.",
   "deid.item": "{n} {kind}",
@@ -1000,14 +1014,26 @@ const ar: Record<Key, string> = {
   "deid.email": "بريد إلكتروني",
   "deid.address": "عنوان",
   "auto.title": "يتم تلقائيًا",
-  "auto.organ": "فحص العضو يتم مع فحوص الصورة: الإطار الذي يشبه صورة B-mode يجتاز الفحص.",
+  "auto.organ":
+    "العضو: يُحكم عليه من نوع الإطار فقط (تقدير تقريبي). لا يوجد نموذج يتعرّف على العضو، لذا ارفع صور الكبد فقط.",
   "auto.deid":
-    "تُحذف الأسماء والأرقام التعريفية والتواريخ وأرقام الهواتف والبريد من التقرير، وتُزال بيانات الصورة الوصفية.",
-  "auto.sameExam": "تُقارن الصورة والتقرير كفحص واحد.",
+    "التقرير: تُحذف الأسماء والأرقام التعريفية والتواريخ وأرقام الهواتف والبريد بقواعد ثابتة، بالعربي والإنجليزي. الاسم المكتوب بدون عنوان أو لقب قد لا يُكتشف.",
+  "auto.sameExam":
+    "تُقارن الصورة والتقرير كفحص واحد لأنك أضفتهما معًا. النظام لا يتحقق أنهما لنفس المريض أو نفس جلسة الفحص.",
   "auto.separate": "تُعرض الصورة والتقرير كلٌّ على حدة، دون مقارنة.",
   "auto.noReport": "لا يوجد تقرير: تُحلَّل الصورة فقط.",
   "auto.notSame": "ليسا من نفس الفحص؟",
   "auto.isSame": "قارن بينهما",
+  "auto.burnedIn":
+    "الصورة: تُزال بياناتها الوصفية، لكن النص المطبوع على الصورة نفسها (اسم أو رقم على الأشعة) لا يُحذف ولا يُفحص. اقتطعه أو استخدم صورة أخرى.",
+  "deid.burnedIn": "أُزيلت بيانات الصورة الوصفية؛ النص المطبوع على الصورة نفسها لم يُفحص.",
+  "case.sameExamBasis":
+    "تمت المقارنة لأن الصورة والتقرير أُضيفا كفحص واحد. النظام لم يتحقق أنهما لنفس المريض أو نفس جلسة الفحص.",
+  "account.updateCreds": "تحديث بيانات الترخيص",
+  "account.reverifyWarning":
+    "تغيير رقم الترخيص أو جهة الإصدار أو التخصص يعيد حسابك لمراجعة المسؤول. حتى تتم الموافقة مرة أخرى، يتوقف الوصول لمرضاك وتقاريرهم.",
+  "account.saveAndReverify": "احفظ واطلب المراجعة",
+  "account.cancel": "إلغاء",
 };
 
 const DICTS: Record<Lang, Record<Key, string>> = { en, ar };

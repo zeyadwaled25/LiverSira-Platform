@@ -44,7 +44,9 @@ REPORT_FAILED = "The report reader failed on this report, so it was not analysed
 DOCTORS_ONLY = "Only a doctor's account can analyse cases"
 IMAGE_UNAVAILABLE = "The image model is not available on this server. Try again later."
 ATTESTATION = "synthetic_or_deidentified:v1"  # the uploader ticked it (API clients may still send it)
-AUTO_ATTESTATION = "auto_deidentified:" + DEIDENTIFY_VERSION  # identifiers removed automatically
+# Says what was done, and only that: the report went through the rules and the image's metadata was
+# stripped. It does NOT say the image is de-identified (text burned into the pixels is not checked).
+AUTO_ATTESTATION = "report_rules_only:" + DEIDENTIFY_VERSION
 LIVER_REFUSED = "The image was marked as not showing the liver (liver_confirmed=false): it is not analysed."
 
 
@@ -154,7 +156,15 @@ def create_case(actor: ActorDep, request: Request, db: DbDep, models: ModelsDep,
     name = (image.filename or "image")[:255]
     content = build_case(image_result, name, report_text, report_result, same_exam, report_error)
     content["deidentification"] = {"version": DEIDENTIFY_VERSION, "removed": removed,
-                                   "image_metadata_stripped": True}
+                                   "image_metadata_stripped": True,
+                                   # Nothing reads the pixels as text: a name printed on the scan stays.
+                                   "image_burned_in_text": "not_checked"}
+    if report_text is not None:
+        # What "same examination" rests on: the uploader's statement. Nothing checks that the image
+        # and the report come from the same patient or visit; the comparison is only a consistency
+        # check between the report reader's findings and the image label.
+        content["same_exam_basis"] = {"same_exam": same_exam, "source": "uploader_statement",
+                                      "verified_by_system": False}
     image_sha = hashlib.sha256(data).hexdigest()
     now = datetime.now(timezone.utc)
     row = Case(
