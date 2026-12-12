@@ -1,0 +1,74 @@
+# Builds an installable Android .apk of the mobile app on GitHub's runners, with no Expo account.
+# Each build on main (or started by hand from the Actions tab) is published as a pre-release whose
+# asset is the .apk: open the release on the phone and install it. Pull requests keep the .apk as a
+# workflow artifact only.
+#
+# Signing: the debug key that `expo prebuild` writes, the same on every build, so a new .apk installs
+# over the last one. That is fine for testing; a Play Store build needs its own key (EAS, see
+# mobile/README.md).
+name: android-apk
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["mobile/**", ".github/workflows/android-apk.yml"]
+  pull_request:
+    paths: ["mobile/**", ".github/workflows/android-apk.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci
+      # Writes android/ from app.json (icons, permissions, package name). Not committed: it is
+      # generated again on every build.
+      - run: npx expo prebuild --platform android --no-install
+      # Phones only (32- and 64-bit ARM): leaving out the emulator ABIs halves the native build.
+      - run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=armeabi-v7a,arm64-v8a
+        working-directory: mobile/android
+      - name: Name the .apk
+        id: apk
+        run: |
+          version=$(node -p "require('./app.json').expo.version")
+          name="liversira-${version}-${{ github.run_number }}.apk"
+          mv android/app/build/outputs/apk/release/app-release.apk "$name"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.name }}
+          path: mobile/${{ steps.apk.outputs.name }}
+          retention-days: 30
+      - name: Publish a pre-release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "android-${{ steps.apk.outputs.version }}-${{ github.run_number }}" \
+            "${{ steps.apk.outputs.name }}" \
+            --target "${{ github.sha }}" --prerelease \
+            --title "Android app ${{ steps.apk.outputs.version }} (build ${{ github.run_number }})" \
+            --notes "Install on Android: open this page on the phone, download the .apk and allow \"Install unknown apps\" when asked. The app uses the API in mobile/app.json (extra.apiUrl). Research prototype, not a medical device."
