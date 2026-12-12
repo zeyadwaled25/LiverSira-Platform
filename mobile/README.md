@@ -1,0 +1,84 @@
+# LiverSira AI — mobile app
+
+The Android and iPhone app for doctors and patients, built with React Native and
+[Expo](https://expo.dev) (SDK 58, Expo Router). It talks to the same REST API as the web app;
+nothing in the backend changed for it. The admin's screens stay on the web: an admin who signs in
+on the phone gets a link to the web app.
+
+> Research prototype for a graduation project. Not a medical device; not for diagnosis or treatment.
+
+| Who | Screens |
+|---|---|
+| Doctor | Sign in and sign up, dashboard, New case (camera or photos, the image checks, the optional report), the case result with the image and report tabs, zoom, review, History with search and filters, Patients and linking (Phase 2), verification, account |
+| Patient | My care (doctors, consent), the reports doctors publish, account |
+
+English and Arabic (right to left, IBM Plex Sans Arabic) switch from Account without a restart.
+
+## Run it on your phone (Expo Go)
+
+```bash
+cd mobile
+npm install
+npx expo start
+```
+
+Install **Expo Go** from the App Store or Google Play, then scan the QR code (Camera app on iPhone,
+Expo Go on Android). The phone and the computer must be on the same Wi-Fi; otherwise run
+`npx expo start --tunnel`.
+
+By default the app uses the deployed API (`https://zeyadwaled-liversira.hf.space`, set in
+`app.json` under `extra.apiUrl`). To use a local backend, give the computer's address on the
+network, not `localhost` (the phone is another device):
+
+```bash
+EXPO_PUBLIC_API_URL=http://192.168.1.20:8000 npx expo start
+```
+
+`npx expo start --web` opens the same app in a browser, which is handy for a quick look; the
+camera, secure storage and pinch zoom only behave like the real thing on a phone.
+
+## Build installable apps (EAS)
+
+Builds run on Expo's servers, so the iPhone build does not need a Mac. You need a free Expo
+account (`npx eas-cli login`).
+
+```bash
+npx eas-cli build -p android --profile preview      # an .apk to install directly on Android
+npx eas-cli build -p ios --profile preview          # an iPhone build for registered test devices
+npx eas-cli build -p all --profile production       # store builds (.aab for Play, .ipa for the App Store)
+```
+
+iPhone builds outside Expo Go need an Apple Developer account (paid); `eas` asks for it and
+creates the certificates. The profiles are in `eas.json`; the app id is `com.liversira.app`.
+
+The first build asks two things: to create an EAS project (yes; it writes `extra.eas.projectId`
+into `app.json`, so commit that change) and to create an Android keystore (yes, and let EAS keep
+it: every later version must be signed with the same key to install over the old one). When the
+build ends, open its link on the phone and install the `.apk`; Android asks you to allow
+"Install unknown apps" for the browser or file manager.
+
+A build calls the API in `app.json` (`extra.apiUrl`). An `EXPO_PUBLIC_API_URL=...` typed in your
+terminal does not reach a build on Expo's servers: to point a build at another backend, set it in
+the profile's `env` in `eas.json`, for example `"preview": { "env": { "EXPO_PUBLIC_API_URL": "https://..." } }`.
+
+## Code
+
+| Path | What |
+|---|---|
+| `src/app/` | Screens, one file per route (Expo Router): `doctor/` and `patient/` tabs, `case/[id]`, `patients/[id]`, `exam/[id]` |
+| `src/components/` | Shared UI (buttons, cards, banners), the image checks, the report highlights, the zoom viewer, the review panel |
+| `src/lib/` | API client, sign-in state, language and dates, the New case draft, theme |
+| `src/shared/` | **Generated** copies of `frontend/src/strings.ts` and `frontend/src/apiTypes.ts` |
+
+The words (English and Arabic) and the API types are shared with the web app. Change them in
+`frontend/src/`, then run `npm run sync-shared` here; CI fails if the copies are stale. Words only
+the phone needs (camera, permissions) are in `src/lib/mobileStrings.ts` under `m.*`.
+
+## Checks
+
+```bash
+npm run typecheck
+npm run lint
+npm test
+npm run check-shared
+```

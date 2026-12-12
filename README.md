@@ -20,6 +20,7 @@ open decisions: [IMPLEMENTATION_STATUS.md](docs/architecture/IMPLEMENTATION_STAT
 |---|---|
 | `backend/` | FastAPI modular monolith: accounts and roles, policies, cases and inference records, review, Phase 2 care links (SQLite or PostgreSQL, Alembic) |
 | `frontend/` | React + Vite + TypeScript web app |
+| `mobile/` | React Native (Expo) app for Android and iPhone: the doctor's and the patient's screens ([mobile/README.md](mobile/README.md)) |
 | `deploy/` | Container start script, Hugging Face Space and bundle builder, end-to-end smoke test ([DEPLOY.md](DEPLOY.md)) |
 | `ml/` | [LiverSira-AI](https://github.com/zeyadwaled25/LiverSira-AI) as a git submodule, pinned to a commit: the frozen models and their code |
 

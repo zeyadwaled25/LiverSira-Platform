@@ -1,0 +1,250 @@
+// Typed client for the LiverSira API: the same calls as the web app (frontend/src/api.ts), with the
+// token kept in the phone's secure store and images sent from the camera or the photo library.
+import { File as FsFile, Paths } from "expo-file-system";
+import { Platform } from "react-native";
+import type {
+  CareLink,
+  Case,
+  CasePage,
+  Consents,
+  Dashboard,
+  DecisionKind,
+  DoctorProfile,
+  Examination,
+  ImageValidation,
+  Invitation,
+  MyCareLink,
+  MyPatient,
+  NextAction,
+  Patient,
+  PatientInput,
+  ProfileInput,
+  ReviewState,
+  Role,
+  TokenResponse,
+  User,
+} from "../shared/apiTypes";
+import { API_URL } from "./config";
+import { storage, TOKEN_KEY } from "./storage";
+
+export * from "../shared/apiTypes";
+
+/** An image picked from the camera or the library, ready to upload. */
+export interface PickedImage {
+  uri: string;
+  name: string;
+  type: "image/jpeg" | "image/png";
+  size?: number;
+  width?: number;
+  height?: number;
+}
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+    /** A machine-readable reason some answers carry (for example "wrong_role"). */
+    public code?: string,
+    /** The account type the server named, with code "wrong_role". */
+    public role?: Role,
+  ) {
+    super(message);
+  }
+}
+
+// The token is read from the secure store once at start-up and kept in memory.
+let token: string | null = null;
+export const tokenStore = {
+  get: () => token,
+  load: async () => (token = await storage.get(TOKEN_KEY)),
+  set: async (value: string) => {
+    token = value;
+    await storage.set(TOKEN_KEY, value);
+  },
+  clear: async () => {
+    token = null;
+    await storage.remove(TOKEN_KEY);
+  },
+};
+
+let onUnauthorized: () => void = () => {};
+export function setUnauthorizedHandler(handler: () => void) {
+  onUnauthorized = handler;
+}
+
+export function errorMessage(status: number, body: unknown): string {
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  if (typeof detail === "string") return detail;
+  const message = (detail as { message?: unknown } | null)?.message;
+  if (typeof message === "string") return message;
+  if (Array.isArray(detail)) {
+    // FastAPI validation errors: [{loc: [...], msg: "..."}]
+    return detail
+      .map((d: { loc?: (string | number)[]; msg?: string }) => {
+        const field = d.loc?.filter((p) => p !== "body").join(".");
+        const msg = (d.msg ?? "invalid").replace(/^Value error, /, "");
+        return field ? `${field}: ${msg}` : msg;
+      })
+      .join("; ");
+  }
+  if (status === 0) return "Cannot reach the server. Check your connection and try again.";
+  return `Request failed (${status})`;
+}
+
+async function send(path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  const current = tokenStore.get();
+  if (current) headers.set("Authorization", `Bearer ${current}`);
+  if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
+  headers.set("Accept", "application/json");
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, { ...init, headers });
+  } catch {
+    throw new ApiError(0, errorMessage(0, null));
+  }
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    if (response.status === 401 && current) onUnauthorized();
+    const detail = (body as { detail?: { code?: string; role?: Role } } | null)?.detail;
+    const extra = detail && typeof detail === "object" && !Array.isArray(detail) ? detail : {};
+    throw new ApiError(response.status, errorMessage(response.status, body), extra.code, extra.role);
+  }
+  return response;
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await send(path, init);
+  if (response.status === 204) return undefined as T;
+  return (await response.json().catch(() => null)) as T;
+}
+
+function queryString(params: Record<string, string | number | boolean | undefined>): string {
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => v !== undefined && v !== "" && query.set(k, String(v)));
+  return query.toString();
+}
+
+/** React Native uploads a file from its uri; the web preview needs the bytes as a Blob. */
+async function appendImage(form: FormData, image: PickedImage) {
+  if (Platform.OS === "web") {
+    const blob = await (await fetch(image.uri)).blob();
+    form.append("image", new File([blob], image.name, { type: image.type }));
+  } else {
+    form.append("image", { uri: image.uri, name: image.name, type: image.type } as unknown as Blob);
+  }
+}
+
+/** The stored image of a case: a uri with the sign-in header on a phone, a blob URL on the web. */
+export async function caseImageSource(id: number): Promise<{ uri: string; headers?: Record<string, string> }> {
+  const uri = `${API_URL}/api/cases/${id}/image`;
+  if (Platform.OS !== "web") return { uri, headers: { Authorization: `Bearer ${tokenStore.get() ?? ""}` } };
+  const blob = await (await send(`/api/cases/${id}/image`)).blob();
+  return { uri: URL.createObjectURL(blob) };
+}
+
+/** A local copy of a case's image, so "Add a report" can send it again with the new report. */
+export async function caseImageFile(id: number, name: string): Promise<PickedImage> {
+  const type = /\.png$/i.test(name) ? "image/png" : "image/jpeg";
+  if (Platform.OS === "web") return { ...(await caseImageSource(id)), name, type };
+  const target = new FsFile(Paths.cache, `case-${id}${type === "image/png" ? ".png" : ".jpg"}`);
+  const file = await FsFile.downloadFileAsync(`${API_URL}/api/cases/${id}/image`, target, {
+    headers: { Authorization: `Bearer ${tokenStore.get() ?? ""}` },
+    idempotent: true,
+  });
+  return { uri: file.uri, name, type };
+}
+
+export const api = {
+  register: (email: string, full_name: string, password: string, role: "DOCTOR" | "PATIENT" = "DOCTOR") =>
+    request<TokenResponse>("/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify({ email, full_name, password, role }),
+    }),
+  /** With a role, the server refuses an account of another type (403, code "wrong_role"). */
+  login: (email: string, password: string, role?: Role) =>
+    request<TokenResponse>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify(role ? { email, password, role } : { email, password }),
+    }),
+  me: () => request<User>("/api/auth/me"),
+  logout: () => request<void>("/api/auth/logout", { method: "POST" }),
+  dashboard: () => request<Dashboard>("/api/dashboard"),
+  validateImage: async (image: PickedImage) => {
+    const form = new FormData();
+    await appendImage(form, image);
+    return request<ImageValidation>("/api/cases/validate", { method: "POST", body: form });
+  },
+  /** The organ check and the de-identification are automatic on the server: nothing to tick. */
+  createCase: async (image: PickedImage, reportText: string, sameExam: boolean, patientId: number | null = null) => {
+    const form = new FormData();
+    await appendImage(form, image);
+    if (reportText.trim()) form.append("report_text", reportText);
+    form.append("same_exam", String(sameExam && reportText.trim().length > 0));
+    if (patientId !== null) form.append("patient_id", String(patientId));
+    return request<Case>("/api/cases", { method: "POST", body: form });
+  },
+  cases: (params: {
+    flagged?: boolean;
+    review?: "pending" | "done";
+    days?: number;
+    q?: string;
+    limit?: number;
+    offset?: number;
+    patient_id?: number;
+  }) => request<CasePage>(`/api/cases?${queryString(params)}`),
+  getCase: (id: number) => request<Case>(`/api/cases/${id}`),
+  removeCase: (id: number) => request<void>(`/api/cases/${id}`, { method: "DELETE" }),
+  doctorProfile: () => request<DoctorProfile>("/api/doctor/profile"),
+  saveDoctorProfile: (profile: ProfileInput) =>
+    request<DoctorProfile>("/api/doctor/profile", { method: "PUT", body: JSON.stringify(profile) }),
+  submitDoctorProfile: () => request<DoctorProfile>("/api/doctor/profile/submit", { method: "POST" }),
+  // Phase 2 (behind the server's phase2_registry flag; synthetic patients only).
+  patients: () => request<Patient[]>("/api/patients"),
+  addPatient: (patient: PatientInput) =>
+    request<Invitation>("/api/patients", { method: "POST", body: JSON.stringify(patient) }),
+  reinvite: (patientId: number) => request<Invitation>(`/api/patients/${patientId}/invitation`, { method: "POST" }),
+  linkPatient: (email: string) =>
+    request<Patient>("/api/patients/link", { method: "POST", body: JSON.stringify({ email }) }),
+  patient: (id: number) => request<Patient>(`/api/patients/${id}`),
+  cancelInvitation: (linkId: number) => request<CareLink>(`/api/care-links/${linkId}/cancel`, { method: "POST" }),
+  endCare: (linkId: number, reason: string) =>
+    request<CareLink>(`/api/care-links/${linkId}/end`, { method: "POST", body: JSON.stringify({ reason }) }),
+  acceptInvitation: (invite: string, consent_version: string) =>
+    request<CareLink>("/api/care/invitations/accept", {
+      method: "POST",
+      body: JSON.stringify({ token: invite, consent: true, consent_version }),
+    }),
+  myCareLinks: () => request<MyCareLink[]>("/api/me/care-links"),
+  revokeCareLink: (linkId: number, reason: string) =>
+    request<CareLink>(`/api/me/care-links/${linkId}/revoke`, { method: "POST", body: JSON.stringify({ reason }) }),
+  myPatient: () => request<MyPatient>("/api/me/patient"),
+  acceptCareLink: (linkId: number, consent_version: string) =>
+    request<CareLink>(`/api/me/care-links/${linkId}/accept`, {
+      method: "POST",
+      body: JSON.stringify({ consent: true, consent_version }),
+    }),
+  declineCareLink: (linkId: number) => request<CareLink>(`/api/me/care-links/${linkId}/decline`, { method: "POST" }),
+  myConsents: () => request<Consents>("/api/me/consents"),
+  setConsent: (status: "GRANTED" | "WITHDRAWN", version: string) =>
+    request<Consents>("/api/me/consents", { method: "POST", body: JSON.stringify({ status, version }) }),
+  review: (caseId: number) => request<ReviewState>(`/api/cases/${caseId}/review`),
+  addReview: (caseId: number, body: { acknowledged_flags: string[]; interpretation: string; next_action: NextAction }) =>
+    request<ReviewState>(`/api/cases/${caseId}/reviews`, { method: "POST", body: JSON.stringify(body) }),
+  addDecision: (caseId: number, kind: DecisionKind, rationale: string) =>
+    request<ReviewState>(`/api/cases/${caseId}/decisions`, {
+      method: "POST",
+      body: JSON.stringify({ kind, rationale }),
+    }),
+  addReportRevision: (caseId: number, body: string, reason: string | null) =>
+    request<ReviewState>(`/api/cases/${caseId}/patient-report/revisions`, {
+      method: "POST",
+      body: JSON.stringify({ body, reason }),
+    }),
+  publishReport: (caseId: number) =>
+    request<ReviewState>(`/api/cases/${caseId}/patient-report/publish`, { method: "POST" }),
+  myExaminations: () => request<Examination[]>("/api/me/examinations"),
+  myExamination: (caseId: number) => request<Examination>(`/api/me/examinations/${caseId}`),
+  deleteMe: (password: string) =>
+    request<void>("/api/auth/me", { method: "DELETE", body: JSON.stringify({ password }) }),
+};
