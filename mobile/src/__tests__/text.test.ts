@@ -2,7 +2,7 @@ import { reportPieces } from "../components/ReportText";
 import { ar, en } from "../shared/strings";
 import { mobileAr, mobileEn } from "../lib/mobileStrings";
 import { formatDateTime, hasKey, translate } from "../lib/i18n";
-import { reviewStatus, strongEnough } from "../lib/text";
+import { reviewStatus, strongEnough, writtenLtr } from "../lib/text";
 import type { CaseSummary } from "../lib/api";
 
 test("every word has an Arabic version", () => {
@@ -50,4 +50,11 @@ test("password rule matches the server's", () => {
   expect(strongEnough("secret123")).toBe(true);
   expect(strongEnough("secretsecret")).toBe(false);
   expect(strongEnough("1234567")).toBe(false);
+});
+
+test("a note keeps the direction it was written in", () => {
+  expect(writtenLtr("Your ultrasound shows one small area.")).toBe(true);
+  expect(writtenLtr("12 mm, see the CT")).toBe(true);
+  expect(writtenLtr("الفحص يظهر منطقة صغيرة")).toBe(false);
+  expect(writtenLtr("")).toBe(false);
 });

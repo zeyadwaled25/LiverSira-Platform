@@ -31,6 +31,8 @@ export const mobileEn = {
   "m.patientNone": "None",
   "m.pullToRefresh": "Pull down to refresh.",
   "m.back": "Back",
+  "m.examined": "Examination: {date}",
+  "m.published": "Report shared: {date}",
 };
 
 export type MobileKey = keyof typeof mobileEn;
@@ -66,4 +68,6 @@ export const mobileAr: Record<MobileKey, string> = {
   "m.patientNone": "بدون",
   "m.pullToRefresh": "اسحب لأسفل للتحديث.",
   "m.back": "رجوع",
+  "m.examined": "الفحص: {date}",
+  "m.published": "مشاركة التقرير: {date}",
 };

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import { api, ApiError, type Case, type DecisionKind, type NextAction, type ReviewState } from "../lib/api";
 import { useI18n } from "../lib/i18n";
-import { flagText, label } from "../lib/text";
+import { flagText, label, writtenLtr } from "../lib/text";
 import { colors, space } from "../lib/theme";
 import { Banner, Button, Card, H2, Icon, Input, Muted, Pill, Row, Segmented, Txt } from "./ui";
 
@@ -182,7 +182,9 @@ export function ReviewPanel({ data, readOnly = false }: { data: Case; readOnly?:
           )}
           {report && report.revisions.length > 0 && (
             <View style={{ backgroundColor: colors.bg, padding: space.md, borderRadius: 8 }}>
-              <Txt size={14}>{report.revisions[report.revisions.length - 1].body}</Txt>
+              <Txt size={14} ltr={writtenLtr(report.revisions[report.revisions.length - 1].body)}>
+                {report.revisions[report.revisions.length - 1].body}
+              </Txt>
             </View>
           )}
           {!readOnly && (
@@ -191,6 +193,7 @@ export function ReviewPanel({ data, readOnly = false }: { data: Case; readOnly?:
                 label={published ? t("review.correction") : t("review.reportText")}
                 value={body}
                 onChangeText={setBody}
+                ltr={writtenLtr(body)}
                 multiline
                 maxLength={10000}
                 style={{ minHeight: 100 }}

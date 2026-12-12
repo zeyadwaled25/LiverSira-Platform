@@ -50,3 +50,12 @@ export function initials(name: string): string {
 
 const PASSWORD_OK = (p: string) => p.length >= 8 && /[A-Za-z]/.test(p) && /\d/.test(p);
 export { PASSWORD_OK as strongEnough };
+
+/**
+ * True when free text a person wrote (a note to a patient) reads left to right: its first letter is
+ * not Arabic or Hebrew. An English note then stays left-aligned in the Arabic app.
+ */
+export function writtenLtr(text: string): boolean {
+  const first = text.match(/[A-Za-zÀ-ɏ֐-ࣿיִ-﷿ﹰ-﻿]/)?.[0];
+  return first !== undefined && !/[֐-ࣿיִ-﷿ﹰ-﻿]/.test(first);
+}
