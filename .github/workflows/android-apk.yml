@@ -1,6 +1,7 @@
 # Builds an installable Android .apk of the mobile app on GitHub's runners, with no Expo account.
-# Each build on main (or started by hand from the Actions tab) is published as a pre-release whose
-# asset is the .apk: open the release on the phone and install it. Pull requests keep the .apk as a
+# Each build on main (or started by hand from the Actions tab) is published as a release whose asset
+# is liversira.apk: open the release on the phone and install it. The newest is always at
+# releases/latest/download/liversira.apk. Pull requests keep the .apk as a
 # workflow artifact only.
 #
 # Signing: the debug key that `expo prebuild` writes, the same on every build, so a new .apk installs
@@ -62,13 +63,20 @@ jobs:
           name: ${{ steps.apk.outputs.name }}
           path: mobile/${{ steps.apk.outputs.name }}
           retention-days: 30
-      - name: Publish a pre-release
+      # A normal (not pre-) release, so the newest .apk always has the same address:
+      # https://github.com/<owner>/<repo>/releases/latest/download/liversira.apk
+      - name: Publish a release
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "android-${{ steps.apk.outputs.version }}-${{ github.run_number }}" \
-            "${{ steps.apk.outputs.name }}" \
-            --target "${{ github.sha }}" --prerelease \
+          cp "${{ steps.apk.outputs.name }}" liversira.apk
+          tag="android-${{ steps.apk.outputs.version }}-${{ github.run_number }}"
+          # The tag goes on main as it is now. If main moved on during the build and changed a workflow
+          # file, a tag on the older commit needs a "workflows" permission no workflow token can have
+          # (403 "Resource not accessible by integration"). The notes name the commit the .apk is from.
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          gh release create "$tag" liversira.apk \
+            --target "$head" --latest \
             --title "Android app ${{ steps.apk.outputs.version }} (build ${{ github.run_number }})" \
-            --notes "Install on Android: open this page on the phone, download the .apk and allow \"Install unknown apps\" when asked. The app uses the API in mobile/app.json (extra.apiUrl). Research prototype, not a medical device."
+            --notes "Install on Android: open this page on the phone, download liversira.apk and allow \"Install unknown apps\" when asked. The newest build is always at releases/latest/download/liversira.apk. Built from ${{ github.sha }}. The app uses the API in mobile/app.json (extra.apiUrl). Research prototype, not a medical device."

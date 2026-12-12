@@ -67,8 +67,10 @@ server it was opened from.
 
 GitHub Actions builds an `.apk` on every change to `mobile/` on `main`
 ([android-apk.yml](../.github/workflows/android-apk.yml)), and you can start one by hand from the
-Actions tab (**android-apk → Run workflow**). Each build is a pre-release on the repository's
-**Releases** page: open it on the phone, download the `.apk` and allow "Install unknown apps".
+Actions tab (**android-apk → Run workflow**). Each build is a release on the repository's
+**Releases** page, and the newest is always at
+https://github.com/zeyadwaled25/LiverSira-Platform/releases/latest/download/liversira.apk: open that
+on the phone, download the `.apk` and allow "Install unknown apps".
 It is signed with the fixed debug key, so a newer build installs over an older one; for the
 Play Store, build with EAS below.
 
