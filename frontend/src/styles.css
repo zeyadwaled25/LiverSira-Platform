@@ -1182,3 +1182,7 @@ form label {
 .admin-table th {
   vertical-align: top;
 }
+
+.break {
+  word-break: break-all;
+}

@@ -269,6 +269,67 @@ export interface AuditEvent {
   details: Record<string, unknown> | null;
 }
 
+export type CareLinkStatus = "INVITED" | "ACTIVE" | "DECLINED" | "CANCELLED" | "EXPIRED" | "ENDED" | "REVOKED";
+
+export interface CareLink {
+  id: number;
+  status: CareLinkStatus;
+  created_at: string;
+  invite_expires_at: string | null;
+  accepted_at: string | null;
+  ended_at: string | null;
+  end_reason: string | null;
+}
+
+export interface Patient {
+  id: number;
+  public_ref: string;
+  display_name: string;
+  birth_year: number | null;
+  sex: string | null;
+  synthetic: boolean;
+  has_account: boolean;
+  consent: "GRANTED" | "WITHDRAWN" | null;
+  access: boolean;
+  link: CareLink;
+}
+
+export interface PatientInput {
+  display_name: string;
+  birth_year?: number | null;
+  sex?: "female" | "male" | "other" | null;
+  synthetic: true;
+}
+
+export interface Invitation {
+  patient: Patient;
+  invite_token: string;
+  invite_expires_at: string;
+}
+
+export interface InvitationPreview {
+  doctor_name: string;
+  patient_display_name: string;
+  invite_expires_at: string;
+  consent_version: string;
+}
+
+export interface MyCareLink extends CareLink {
+  doctor_name: string;
+}
+
+export interface Consents {
+  current: Record<string, "GRANTED" | "WITHDRAWN" | null>;
+  history: {
+    purpose: string;
+    version: string;
+    status: string;
+    method: string;
+    created_at: string;
+  }[];
+  version: string;
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -344,14 +405,20 @@ export const api = {
       body: JSON.stringify({ email, full_name, password }),
     }),
   login: (email: string, password: string) =>
-    request<TokenResponse>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+    request<TokenResponse>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    }),
   me: () => request<User>("/api/auth/me"),
   logout: () => request<void>("/api/auth/logout", { method: "POST" }),
   models: () => request<ModelInfo[]>("/api/models"),
   validateImage: (image: File) => {
     const form = new FormData();
     form.append("image", image);
-    return request<ImageValidation>("/api/cases/validate", { method: "POST", body: form });
+    return request<ImageValidation>("/api/cases/validate", {
+      method: "POST",
+      body: form,
+    });
   },
   createCase: (image: File, reportText: string, sameExam: boolean, liverConfirmed = true, deidentified = true) => {
     const form = new FormData();
@@ -371,7 +438,10 @@ export const api = {
   removeCase: (id: number) => request<void>(`/api/cases/${id}`, { method: "DELETE" }),
   doctorProfile: () => request<DoctorProfile>("/api/doctor/profile"),
   saveDoctorProfile: (profile: ProfileInput) =>
-    request<DoctorProfile>("/api/doctor/profile", { method: "PUT", body: JSON.stringify(profile) }),
+    request<DoctorProfile>("/api/doctor/profile", {
+      method: "PUT",
+      body: JSON.stringify(profile),
+    }),
   submitDoctorProfile: () => request<DoctorProfile>("/api/doctor/profile/submit", { method: "POST" }),
   verificationQueue: (status = "PENDING") =>
     request<{ items: QueueItem[]; total: number }>(`/api/admin/verifications?${queryString({ status })}`),
@@ -382,10 +452,72 @@ export const api = {
     }),
   accounts: (q = "") => request<{ items: Account[]; total: number }>(`/api/admin/users?${queryString({ q })}`),
   setAccountStatus: (userId: number, status: string, reason: string) =>
-    request<Account>(`/api/admin/users/${userId}/status`, { method: "POST", body: JSON.stringify({ status, reason }) }),
+    request<Account>(`/api/admin/users/${userId}/status`, {
+      method: "POST",
+      body: JSON.stringify({ status, reason }),
+    }),
   auditTrail: (action = "") =>
     request<{ items: AuditEvent[]; total: number }>(`/api/admin/audit?${queryString({ action, limit: 100 })}`),
+  // Phase 2 (behind the server's phase2_registry flag; synthetic patients only).
+  patients: () => request<Patient[]>("/api/patients"),
+  addPatient: (patient: PatientInput) =>
+    request<Invitation>("/api/patients", {
+      method: "POST",
+      body: JSON.stringify(patient),
+    }),
+  reinvite: (patientId: number) =>
+    request<Invitation>(`/api/patients/${patientId}/invitation`, {
+      method: "POST",
+    }),
+  cancelInvitation: (linkId: number) => request<CareLink>(`/api/care-links/${linkId}/cancel`, { method: "POST" }),
+  endCare: (linkId: number, reason: string) =>
+    request<CareLink>(`/api/care-links/${linkId}/end`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+  previewInvitation: (token: string) =>
+    request<InvitationPreview>("/api/care/invitations/preview", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
+  claimInvitation: (body: {
+    token: string;
+    email: string;
+    full_name: string;
+    password: string;
+    consent: boolean;
+    consent_version: string;
+  }) =>
+    request<TokenResponse>("/api/care/invitations/claim", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  acceptInvitation: (token: string, consent_version: string) =>
+    request<CareLink>("/api/care/invitations/accept", {
+      method: "POST",
+      body: JSON.stringify({ token, consent: true, consent_version }),
+    }),
+  declineInvitation: (token: string) =>
+    request<void>("/api/care/invitations/decline", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
+  myCareLinks: () => request<MyCareLink[]>("/api/me/care-links"),
+  revokeCareLink: (linkId: number, reason: string) =>
+    request<CareLink>(`/api/me/care-links/${linkId}/revoke`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+  myConsents: () => request<Consents>("/api/me/consents"),
+  setConsent: (status: "GRANTED" | "WITHDRAWN", version: string) =>
+    request<Consents>("/api/me/consents", {
+      method: "POST",
+      body: JSON.stringify({ status, version }),
+    }),
   exportMe: async () => (await send("/api/auth/me/export")).blob(),
   deleteMe: (password: string) =>
-    request<void>("/api/auth/me", { method: "DELETE", body: JSON.stringify({ password }) }),
+    request<void>("/api/auth/me", {
+      method: "DELETE",
+      body: JSON.stringify({ password }),
+    }),
 };

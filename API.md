@@ -68,6 +68,15 @@ routes need `Authorization: Bearer <token>`, and each user sees only their own c
 | POST | `/api/doctor/profile/submit` | DOCTOR: ask for verification (NOT_SUBMITTED, REJECTED or REVOKED → PENDING) |
 | GET | `/api/admin/verifications` | SYSTEM_ADMIN: profiles by `status` (default PENDING) |
 | POST | `/api/admin/verifications/{user_id}/decision` | SYSTEM_ADMIN: `{decision: approve\|reject\|revoke, reason}`; never about their own account |
+| POST | `/api/patients` | Phase 2, verified DOCTOR: `{display_name, birth_year?, sex?, synthetic: true}` → the patient and a one-time `invite_token` (7 days) |
+| GET | `/api/patients` | Phase 2, DOCTOR: their patients with the newest care link, the consent and whether `access` is open now |
+| GET | `/api/patients/{id}` | Phase 2: one patient, only through an ACTIVE link with GRANTED consent (else 404, audited) |
+| POST | `/api/patients/{id}/invitation` | Phase 2: a new invitation when the last link is no longer INVITED or ACTIVE |
+| POST | `/api/care-links/{id}/cancel` · `/end` | Phase 2, the doctor: withdraw an invitation, or end care (`{reason?}`) |
+| POST | `/api/care/invitations/preview` · `/claim` · `/decline` | Phase 2, no sign-in (the token is the credential, rate limited): see the invitation; create the PATIENT account with consent; decline |
+| POST | `/api/care/invitations/accept` | Phase 2, a signed-in PATIENT accepts a new invitation to their own record |
+| GET | `/api/me/care-links` · POST `/api/me/care-links/{id}/revoke` | Phase 2, PATIENT: their doctors; remove a doctor's access |
+| GET · POST | `/api/me/consents` | Phase 2, PATIENT: consent history; grant or withdraw (`{status, version}`), a new row each time |
 | GET | `/api/admin/audit` | SYSTEM_ADMIN: the audit trail, newest first: `action`, `actor_user_id`, `target_type`, `target_id` |
 | GET | `/api/auth/me/export` | A zip of the user's own data: account, cases (review content, report, inference records, image) and legacy predictions |
 | DELETE | `/api/auth/me` | `{password}` → 204. Deletes the account with all its cases, images, reports, records and predictions. 401 on a wrong password |
@@ -117,6 +126,17 @@ The state machine is in `identity/doctor.py`: NOT_SUBMITTED → PENDING → APPR
 APPROVED → REVOKED, or back to PENDING on a credential change; REJECTED and REVOKED can be resubmitted.
 Unverified doctors keep their private research cases; anything about a patient needs APPROVED. Accounts
 made before Slice 4 are NOT_SUBMITTED. Verifying real doctors waits for decision D-02 (who verifies).
+
+## Patients, care links and consent (audit Slice 5, Phase 2)
+
+Off unless `LIVERSIRA_PHASE2_REGISTRY=true` (every route answers 404), and synthetic patients only:
+using it with real patients is PENDING_APPROVAL (decisions D-01, D-04). `patient_profiles` hold a
+pseudonymous `public_ref` and minimal fields; the AI never receives them. A verified doctor invites;
+the invitation token is shown once and stored as a SHA-256. `care_links` move INVITED → ACTIVE |
+DECLINED | CANCELLED | EXPIRED (lazily, when read) and ACTIVE → ENDED (doctor) | REVOKED (patient).
+`consent_records` are append-only and versioned (`v1-draft` until the consent text is approved); the
+newest `care_link_access` row decides. A doctor sees a patient only with an ACTIVE link of their own,
+GRANTED consent and an APPROVED verification (`policies/patients.py`); anything else is a 404 at once.
 
 ## Inference records (audit Slice 1)
 

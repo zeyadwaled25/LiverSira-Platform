@@ -62,3 +62,52 @@ MATRIX = [
 @pytest.mark.parametrize("who,action,expected", MATRIX)
 def test_policy(who, action, expected):
     assert action(who) is expected
+
+
+# ---- Slice 5: patient access ------------------------------------------------------------------
+
+def _patient(consents=("GRANTED",), user_id=50):
+    from types import SimpleNamespace as NS
+    return NS(id=7, user_id=user_id, consents=[NS(id=i, purpose="care_link_access", status=s)
+                                               for i, s in enumerate(consents)])
+
+
+def _link(status="ACTIVE", doctor=1, patient_id=7):
+    from types import SimpleNamespace as NS
+    return NS(doctor_user_id=doctor, patient_id=patient_id, status=status)
+
+
+@pytest.mark.parametrize("verification,status,consents,doctor,expected", [
+    ("APPROVED", "ACTIVE", ("GRANTED",), 1, True),
+    ("PENDING", "ACTIVE", ("GRANTED",), 1, False),
+    ("REVOKED", "ACTIVE", ("GRANTED",), 1, False),
+    ("APPROVED", "INVITED", ("GRANTED",), 1, False),
+    ("APPROVED", "ENDED", ("GRANTED",), 1, False),
+    ("APPROVED", "REVOKED", ("GRANTED",), 1, False),
+    ("APPROVED", "EXPIRED", ("GRANTED",), 1, False),
+    ("APPROVED", "ACTIVE", ("GRANTED", "WITHDRAWN"), 1, False),
+    ("APPROVED", "ACTIVE", ("GRANTED", "WITHDRAWN", "GRANTED"), 1, True),
+    ("APPROVED", "ACTIVE", (), 1, False),
+    ("APPROVED", "ACTIVE", ("GRANTED",), 2, False),  # someone else's link
+])
+def test_care_access(verification, status, consents, doctor, expected):
+    from liversira_api.policies import Actor
+    from liversira_api.policies.patients import has_care_access
+
+    actor = Actor(user_id=1, role="DOCTOR", status="ACTIVE", verification=verification)
+    assert has_care_access(actor, _patient(consents), _link(status, doctor)) is expected
+
+
+def test_care_access_needs_an_active_doctor_account_and_a_link():
+    from liversira_api.policies import Actor
+    from liversira_api.policies.patients import has_care_access, is_own_patient_record
+
+    suspended = Actor(user_id=1, role="DOCTOR", status="SUSPENDED", verification="APPROVED")
+    assert has_care_access(suspended, _patient(), _link()) is False
+    assert has_care_access(Actor(user_id=1, role="DOCTOR", status="ACTIVE", verification="APPROVED"),
+                           _patient(), None) is False
+    for role in ("PATIENT", "SYSTEM_ADMIN", "COORDINATOR"):
+        assert has_care_access(Actor(user_id=1, role=role, status="ACTIVE"), _patient(), _link()) is False
+    assert is_own_patient_record(Actor(user_id=50, role="PATIENT", status="ACTIVE"), _patient()) is True
+    assert is_own_patient_record(Actor(user_id=51, role="PATIENT", status="ACTIVE"), _patient()) is False
+    assert is_own_patient_record(Actor(user_id=50, role="DOCTOR", status="ACTIVE"), _patient()) is False

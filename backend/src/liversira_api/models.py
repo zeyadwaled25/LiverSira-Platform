@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text, event
+from sqlalchemy import true as sa_true
 from sqlalchemy.orm import Mapped, deferred, mapped_column, relationship
 
 from liversira_api.db import Base
@@ -282,3 +283,77 @@ class DoctorVerification(Base):
 @event.listens_for(DoctorVerification, "before_update")
 def _verification_history_is_append_only(mapper, connection, target) -> None:
     raise ImmutableRecordError("verification history is append-only")
+
+
+# ── Phase 2 (Slices 5-6): behind LIVERSIRA_PHASE2_REGISTRY, synthetic data only (PENDING_APPROVAL) ──
+
+class PatientProfile(Base):
+    """A patient (baseline §2.2): an internal ID, a pseudonymous reference and minimal fields only.
+
+    ``public_ref`` is what screens and exports show; the AI never receives any of these fields
+    (R-DP-04). ``synthetic`` must be true while Phase 2 is not approved for real patients.
+    """
+
+    __tablename__ = "patient_profiles"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    public_ref: Mapped[str] = mapped_column(String(16), unique=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+                                                unique=True)
+    display_name: Mapped[str] = mapped_column(String(120))
+    birth_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sex: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    synthetic: Mapped[bool] = mapped_column(Boolean, default=True, server_default=sa_true())
+    created_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    care_links: Mapped[list["CareLink"]] = relationship(back_populates="patient", cascade="all, delete-orphan")
+    consents: Mapped[list["ConsentRecord"]] = relationship(back_populates="patient", cascade="all, delete-orphan",
+                                                           order_by="ConsentRecord.id")
+
+
+class ConsentRecord(Base):
+    """One consent event (baseline §4.7): explicit, versioned, per purpose. Append-only: a withdrawal
+    is a new WITHDRAWN row; the newest row for a purpose is the current state."""
+
+    __tablename__ = "consent_records"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    patient_id: Mapped[int] = mapped_column(ForeignKey("patient_profiles.id", ondelete="CASCADE"), index=True)
+    purpose: Mapped[str] = mapped_column(String(32))  # care_link_access
+    version: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16))  # GRANTED or WITHDRAWN
+    method: Mapped[str] = mapped_column(String(24))  # portal (the patient) or ...
+    recorded_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    patient: Mapped[PatientProfile] = relationship(back_populates="consents")
+
+
+@event.listens_for(ConsentRecord, "before_update")
+def _consent_is_append_only(mapper, connection, target) -> None:
+    raise ImmutableRecordError("consent records are append-only")
+
+
+class CareLink(Base):
+    """The doctor-patient relationship that gates every access to a patient (baseline §4.2).
+
+    INVITED -> ACTIVE | DECLINED | CANCELLED | EXPIRED;  ACTIVE -> ENDED (doctor) | REVOKED (patient).
+    Only ACTIVE grants access; anything else denies at once. The invitation token is stored hashed.
+    """
+
+    __tablename__ = "care_links"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    patient_id: Mapped[int] = mapped_column(ForeignKey("patient_profiles.id", ondelete="CASCADE"), index=True)
+    doctor_user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(16))
+    invite_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
+    invite_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    end_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+    patient: Mapped[PatientProfile] = relationship(back_populates="care_links")

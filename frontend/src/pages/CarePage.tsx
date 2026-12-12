@@ -1,0 +1,136 @@
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { api, ApiError, type Consents, type MyCareLink } from "../api";
+import { hasKey, useI18n } from "../i18n";
+
+/** The patient's own care links and consent (audit Slice 5; Phase 2, synthetic data only). */
+export default function CarePage() {
+  const { t, dateTime } = useI18n();
+  const [links, setLinks] = useState<MyCareLink[] | null>(null);
+  const [consents, setConsents] = useState<Consents | null>(null);
+  const [token, setToken] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    Promise.all([api.myCareLinks(), api.myConsents()])
+      .then(([l, c]) => {
+        setLinks(l);
+        setConsents(c);
+      })
+      .catch((e) => setError(e instanceof ApiError ? e.message : t("common.error")));
+  }, [t]);
+
+  useEffect(load, [load]);
+
+  async function run(action: () => Promise<unknown>, done?: string) {
+    setError(null);
+    setMessage(null);
+    try {
+      await action();
+      if (done) setMessage(done);
+      load();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : t("common.error"));
+    }
+  }
+
+  function accept(e: FormEvent) {
+    e.preventDefault();
+    run(async () => {
+      await api.acceptInvitation(token.trim(), consents?.version ?? "");
+      setToken("");
+    }, t("care.accepted"));
+  }
+
+  const consent = consents?.current.care_link_access ?? null;
+  return (
+    <div className="page narrow">
+      <h1>{t("care.title")}</h1>
+      <p className="lead">{t("care.lead")}</p>
+      {message && <p role="status">{message}</p>}
+      {error && (
+        <div className="banner flag" role="alert">
+          {error}
+        </div>
+      )}
+      <section className="card about-card">
+        <h2>{t("care.doctors")}</h2>
+        {links && links.length === 0 && <p className="muted">{t("care.none")}</p>}
+        <ul className="stack">
+          {links?.map((link) => {
+            const statusKey = `care.${link.status}`;
+            return (
+              <li key={link.id} className="row">
+                <bdi>{link.doctor_name}</bdi>
+                <span className={`status-pill${link.status === "ACTIVE" ? " ok" : ""}`}>
+                  {hasKey(statusKey) ? t(statusKey) : link.status}
+                </span>
+                <span className="muted small">{dateTime(link.accepted_at ?? link.created_at)}</span>
+                {link.status === "ACTIVE" && (
+                  <button
+                    type="button"
+                    className="btn small danger"
+                    onClick={() => run(() => api.revokeCareLink(link.id, ""), t("care.revoked"))}
+                  >
+                    {t("care.revoke")}
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        <form className="stack" onSubmit={accept}>
+          <label htmlFor="token" className="muted small">
+            {t("care.newInvitation")}
+          </label>
+          <input id="token" dir="ltr" value={token} onChange={(e) => setToken(e.target.value)} />
+          <p className="muted small">{t("care.consentText")}</p>
+          <button type="submit" className="btn" disabled={token.trim().length < 8}>
+            {t("care.acceptWithConsent")}
+          </button>
+        </form>
+      </section>
+      <section className="card about-card">
+        <h2>{t("care.consent")}</h2>
+        <p>
+          {t("care.consentStatus")}:{" "}
+          <span className={`status-pill${consent === "GRANTED" ? " ok" : ""}`}>
+            {consent ? t(`consent.${consent}`) : "—"}
+          </span>{" "}
+          <span className="muted small" dir="ltr">
+            {consents?.version}
+          </span>
+        </p>
+        <p className="muted small">{t("care.consentEffect")}</p>
+        {consent === "GRANTED" ? (
+          <button
+            type="button"
+            className="btn danger"
+            onClick={() => run(() => api.setConsent("WITHDRAWN", consents!.version), t("care.withdrawn"))}
+          >
+            {t("care.withdraw")}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => run(() => api.setConsent("GRANTED", consents!.version), t("care.granted"))}
+          >
+            {t("care.grant")}
+          </button>
+        )}
+        {consents && consents.history.length > 0 && (
+          <ul className="muted small">
+            {consents.history.map((h, i) => (
+              <li key={i}>
+                {dateTime(h.created_at)} ·{" "}
+                {hasKey(`consent.${h.status}`) ? t(`consent.${h.status}` as "consent.GRANTED") : h.status} ·{" "}
+                <bdi dir="ltr">{h.version}</bdi>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}

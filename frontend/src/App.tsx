@@ -10,11 +10,16 @@ import AboutPage from "./pages/AboutPage";
 import AccountPage from "./pages/AccountPage";
 import AdminPage from "./pages/AdminPage";
 import VerificationPage from "./pages/VerificationPage";
+import PatientsPage from "./pages/PatientsPage";
+import CarePage from "./pages/CarePage";
+import InvitePage from "./pages/InvitePage";
 
-/** UX only: the server checks the role on every request. A SYSTEM_ADMIN has no case screens. */
+/** UX only: the server checks the role on every request. A SYSTEM_ADMIN and a PATIENT have no case screens. */
 function Home() {
   const { user } = useAuth();
-  return user?.role === "SYSTEM_ADMIN" ? <Navigate to="/admin" replace /> : <NewCasePage />;
+  if (user?.role === "SYSTEM_ADMIN") return <Navigate to="/admin" replace />;
+  if (user?.role === "PATIENT") return <Navigate to="/care" replace />;
+  return <NewCasePage />;
 }
 
 function RequireRole({ role, children }: { role: string; children: ReactNode }) {
@@ -35,6 +40,7 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<AuthPage mode="login" />} />
       <Route path="/signup" element={<AuthPage mode="signup" />} />
+      <Route path="/invite" element={<InvitePage />} />
       <Route
         element={
           <RequireAuth>
@@ -52,6 +58,22 @@ export default function App() {
           element={
             <RequireRole role="DOCTOR">
               <VerificationPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/patients"
+          element={
+            <RequireRole role="DOCTOR">
+              <PatientsPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/care"
+          element={
+            <RequireRole role="PATIENT">
+              <CarePage />
             </RequireRole>
           }
         />
