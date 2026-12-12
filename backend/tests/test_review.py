@@ -162,6 +162,14 @@ def _keys(value):
             yield from _keys(v)
 
 
+def _without_times(value):
+    if isinstance(value, dict):
+        return {k: _without_times(v) for k, v in value.items() if not k.endswith("_at")}
+    if isinstance(value, list):
+        return [_without_times(v) for v in value]
+    return value
+
+
 def test_patient_answers_contain_no_ai_field_names_or_results():
     app, admin, doctor, patient, pid = world()
     cid = new_case(doctor, pid).json()["id"]
@@ -175,7 +183,8 @@ def test_patient_answers_contain_no_ai_field_names_or_results():
         keys = set(_keys(body))
         assert not keys & AI_WORDS, (path, keys & AI_WORDS)
         assert not keys & contract_words, (path, keys & contract_words)
-        text = json.dumps(body).lower()
+        # Timestamps are left out: their fractions of a second can contain "0.9" (for example 17:32:50.912).
+        text = json.dumps(_without_times(body)).lower()
         for word in ("hcc", "hemangioma", "p_hcc", "0.9", "seed", "flag"):
             assert word not in text, (path, word)
     # and the patient cannot reach the doctor's views of the same case
