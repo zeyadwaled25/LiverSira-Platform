@@ -167,10 +167,29 @@ function ServerStatus() {
   );
 }
 
+/** The model versions as the server reads them from the AI package's frozen files (audit F-08). */
+function useServerVersions(rows: [string, string][]): [string, string][] {
+  const [models, setModels] = useState<ModelInfo[] | null>(null);
+  useEffect(() => {
+    api
+      .models()
+      .then(setModels)
+      .catch(() => setModels([]));
+  }, []);
+  const label = (kind: "cv" | "nlp") => models?.find((m) => m.kind === kind)?.version_label;
+  const [image, report, ...rest] = rows;
+  return [
+    [image[0], label("cv") ?? image[1]],
+    [report[0], label("nlp") ?? report[1]],
+    ...rest,
+  ];
+}
+
 export default function AboutPage() {
   const navigate = useNavigate();
   const { t, lang } = useI18n();
   const c = CONTENT[lang];
+  const versionRows = useServerVersions(c.versionRows);
   return (
     <div className="page narrow">
       <h1>{c.title}</h1>
@@ -247,7 +266,7 @@ export default function AboutPage() {
       <section className="card about-card">
         <h2>{c.versions}</h2>
         <dl className="versions">
-          {c.versionRows.map(([k, v]) => (
+          {versionRows.map(([k, v]) => (
             <div key={k} className="version-row">
               <dt>{k}</dt>
               <dd dir="ltr">{v}</dd>

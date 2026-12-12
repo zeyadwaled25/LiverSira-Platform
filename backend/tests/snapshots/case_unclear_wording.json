@@ -1,0 +1,103 @@
+{
+  "compared": true,
+  "flags": [],
+  "image": {
+    "input_name": "scan.png",
+    "label": "HCC-like",
+    "message": "The research model classified this image as HCC-like.",
+    "model_details": "CV C2 · ensemble of 3 seeds · v1 preprocessing",
+    "note": "This model assumes a lesion is present. It does not detect lesions or confirm a normal liver.",
+    "result": {
+      "caveats": [
+        "Research prototype for a graduation project. It is not a medical device and must not be used to diagnose or treat anyone.",
+        "The model only separates HCC from Hemangioma. It has no 'normal' or 'other lesion' answer, so every accepted image gets one of the two.",
+        "On its training data the model also relies on the image frame (corners, aspect ratio), not only the lesion, and it has not been tested on images from other hospitals or machines.",
+        "The threshold favours finding HCC (at least 95% of HCC images on Validation), so some Hemangiomas are called HCC."
+      ],
+      "colored_fraction": 0.0,
+      "decision": "HCC",
+      "explanation": [
+        "The model gives a probability of 90% that the lesion is HCC rather than Hemangioma.",
+        "This is at or above the decision threshold of 36%, so the result is HCC.",
+        "The probability is calibrated: it was adjusted on held-out images so that, on data like the training set, it matches how often that answer is right."
+      ],
+      "model": "CV C2 (square_layer4_rrc): 3 x ResNet-18, calibrated",
+      "note": "note",
+      "p_hcc": 0.9,
+      "status": "ok",
+      "threshold": 0.362,
+      "warning": null
+    },
+    "status": "ok"
+  },
+  "notes": {},
+  "report": {
+    "fields_shown": true,
+    "lesion_count": null,
+    "lesion_mentioned": {
+      "detail": "The wording does not say clearly whether a lesion is present. Read the report text.",
+      "quote": null,
+      "source": "report",
+      "state": "unclear",
+      "value": "Unclear in the report"
+    },
+    "model_details": "Report reader · pipeline 1.2 · parser v1.2",
+    "pipeline_flags": [],
+    "result": {
+      "caveats": [
+        "Research prototype for a graduation project. It is not a medical device and must not be used to diagnose or treat anyone.",
+        "The text models were developed and tested on CT reports only; no ultrasound report has been tested yet.",
+        "Only lesion presence and lesion count are reported. Segments, attenuation and size are not ready, so no value is given for them."
+      ],
+      "count_reason": "c3_fallback",
+      "count_source": "C3",
+      "evidence_spans": [],
+      "explanation": [
+        "The presence model says a liver lesion is present (score 0.90, not calibrated).",
+        "Lesion count: 2. The rule-based parser found no count, so the ClinicalBERT model estimated it."
+      ],
+      "fields": [
+        {
+          "field": "presence",
+          "score": 0.9,
+          "source": "P1",
+          "status": "extracted",
+          "value": true
+        },
+        {
+          "field": "count",
+          "reason": "c3_fallback",
+          "source": "C3",
+          "status": "extracted",
+          "value": "2"
+        }
+      ],
+      "has_lesion": true,
+      "lesion_count": "2",
+      "lesion_statement": {
+        "evidence": [
+          {
+            "original_end": 72,
+            "original_start": 0,
+            "text": "FINDINGS: The liver may contain a possible small lesion, cannot exclude."
+          }
+        ],
+        "reason": "ambiguous",
+        "stated": null
+      },
+      "liver_described": true,
+      "liver_text": "FINDINGS: The liver may contain a possible small lesion, cannot exclude.",
+      "model": "NLP pipeline 1.2 (P1 presence + hybrid H count)",
+      "needs_review": false,
+      "presence_score": 0.9,
+      "review_flags": [],
+      "status": "ok",
+      "versions": {
+        "pipeline": "1.2.0"
+      }
+    },
+    "status": "ok",
+    "text": "FINDINGS: The liver may contain a possible small lesion, cannot exclude."
+  },
+  "same_exam": true
+}

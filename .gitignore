@@ -9,3 +9,6 @@ __pycache__/
 node_modules/
 dist/
 build/
+
+# Local demo images (never committed)
+demo-images/

@@ -10,9 +10,15 @@ web app works in English and Arabic (right-to-left, IBM Plex Sans Arabic).
 
 > Research prototype for a graduation project. Not a medical device; not for diagnosis or treatment.
 
+Roles (doctor, patient, system administrator), doctor verification, an audit trail, and a Phase 2
+preview (patients, care links, consent, the doctor's review and patient reports) are built by the
+[implementation plan](docs/architecture/PLATFORM_IMPLEMENTATION_AUDIT_AND_PLAN.md). Phase 2 is off by
+default and accepts synthetic patients only. What is built, what is gated and the defaults used for
+open decisions: [IMPLEMENTATION_STATUS.md](docs/architecture/IMPLEMENTATION_STATUS.md).
+
 | Folder | What |
 |---|---|
-| `backend/` | FastAPI: JWT accounts, SQLAlchemy database (SQLite or PostgreSQL), prediction endpoints, history |
+| `backend/` | FastAPI modular monolith: accounts and roles, policies, cases and inference records, review, Phase 2 care links (SQLite or PostgreSQL, Alembic) |
 | `frontend/` | React + Vite + TypeScript web app |
 | `deploy/` | Container start script, Hugging Face Space and bundle builder, end-to-end smoke test ([DEPLOY.md](DEPLOY.md)) |
 | `ml/` | [LiverSira-AI](https://github.com/zeyadwaled25/LiverSira-AI) as a git submodule, pinned to a commit: the frozen models and their code |
@@ -47,6 +53,7 @@ Settings, endpoints and what is stored: [API.md](API.md).
 One Docker image serves the API, the models and the web app on one port. `docker compose up --build`
 runs it locally with PostgreSQL. The demo runs on a free Hugging Face Gradio Space that loads the code
 from a private Hugging Face repository, with a free Neon database, deployed from `main` by GitHub Actions. Setup and migrations: [DEPLOY.md](DEPLOY.md).
+Backups, restores and incidents: [docs/runbooks](docs/runbooks/).
 
 ## Tests
 

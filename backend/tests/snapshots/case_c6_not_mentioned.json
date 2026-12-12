@@ -1,0 +1,99 @@
+{
+  "compared": true,
+  "flags": [],
+  "image": {
+    "input_name": "scan.png",
+    "label": "hemangioma-like",
+    "message": "The research model classified this image as hemangioma-like.",
+    "model_details": "CV C2 · ensemble of 3 seeds · v1 preprocessing",
+    "note": "This model assumes a lesion is present. It does not detect lesions or confirm a normal liver.",
+    "result": {
+      "caveats": [
+        "Research prototype for a graduation project. It is not a medical device and must not be used to diagnose or treat anyone.",
+        "The model only separates HCC from Hemangioma. It has no 'normal' or 'other lesion' answer, so every accepted image gets one of the two.",
+        "On its training data the model also relies on the image frame (corners, aspect ratio), not only the lesion, and it has not been tested on images from other hospitals or machines.",
+        "The threshold favours finding HCC (at least 95% of HCC images on Validation), so some Hemangiomas are called HCC."
+      ],
+      "colored_fraction": 0.0,
+      "decision": "Hemangioma",
+      "explanation": [
+        "The model gives a probability of 10% that the lesion is HCC rather than Hemangioma.",
+        "This is below the decision threshold of 36%, so the result is Hemangioma.",
+        "The probability is calibrated: it was adjusted on held-out images so that, on data like the training set, it matches how often that answer is right."
+      ],
+      "model": "CV C2 (square_layer4_rrc): 3 x ResNet-18, calibrated",
+      "note": "note",
+      "p_hcc": 0.1,
+      "status": "ok",
+      "threshold": 0.362,
+      "warning": null
+    },
+    "status": "ok"
+  },
+  "notes": {
+    "lesion_mentioned": "The image was analysed as a lesion image; the report does not mention a lesion."
+  },
+  "report": {
+    "fields_shown": true,
+    "lesion_count": null,
+    "lesion_mentioned": {
+      "detail": "The report does not say whether a lesion is present. This is not the same as “no lesion”.",
+      "quote": null,
+      "source": "report",
+      "state": "not_mentioned",
+      "value": "Not mentioned in the report"
+    },
+    "model_details": "Report reader · pipeline 1.2 · parser v1.2",
+    "pipeline_flags": [],
+    "result": {
+      "caveats": [
+        "Research prototype for a graduation project. It is not a medical device and must not be used to diagnose or treat anyone.",
+        "The text models were developed and tested on CT reports only; no ultrasound report has been tested yet.",
+        "Only lesion presence and lesion count are reported. Segments, attenuation and size are not ready, so no value is given for them."
+      ],
+      "count_reason": "c3_fallback",
+      "count_source": "C3",
+      "evidence_spans": [],
+      "explanation": [
+        "The presence model says no liver lesion is present (score 0.10, not calibrated).",
+        "Lesion count: 0. The rule-based parser found no count, so the ClinicalBERT model estimated it."
+      ],
+      "fields": [
+        {
+          "field": "presence",
+          "score": 0.1,
+          "source": "P1",
+          "status": "extracted",
+          "value": false
+        },
+        {
+          "field": "count",
+          "reason": "c3_fallback",
+          "source": "C3",
+          "status": "extracted",
+          "value": "0"
+        }
+      ],
+      "has_lesion": false,
+      "lesion_count": "0",
+      "lesion_statement": {
+        "evidence": [],
+        "reason": "not_mentioned",
+        "stated": null
+      },
+      "liver_described": true,
+      "liver_text": "FINDINGS: Liver measures 14.5 cm in craniocaudal span. Echotexture is mildly increased, consistent with grade I fatty infiltration. Hepatic and portal veins are patent with normal flow direction. IMPRESSION: Grade I fatty liver.",
+      "model": "NLP pipeline 1.2 (P1 presence + hybrid H count)",
+      "needs_review": false,
+      "presence_score": 0.1,
+      "review_flags": [],
+      "status": "ok",
+      "versions": {
+        "pipeline": "1.2.0"
+      }
+    },
+    "status": "ok",
+    "text": "FINDINGS: Liver measures 14.5 cm in craniocaudal span. Echotexture is mildly increased, consistent with grade I fatty infiltration. Hepatic and portal veins are patent with normal flow direction. Gallbladder is unremarkable. Spleen is normal in size.\nIMPRESSION: Grade I fatty liver."
+  },
+  "same_exam": true
+}

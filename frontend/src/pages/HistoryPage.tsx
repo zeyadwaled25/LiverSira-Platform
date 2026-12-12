@@ -104,6 +104,9 @@ export default function HistoryPage() {
                       <bdi>{c.image_name}</bdi>
                     </strong>
                     <span className="muted small">{dateTime(c.created_at)}</span>
+                    {c.expires_at && (
+                      <span className="muted small">{t("history.expires", { date: dateTime(c.expires_at) })}</span>
+                    )}
                   </span>
                   <span className="history-result">
                     <span>{imageText(t, c)}</span>

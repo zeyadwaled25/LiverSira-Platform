@@ -35,6 +35,7 @@ export function LanguageSwitch() {
 export default function Layout() {
   const { user, signOut } = useAuth();
   const { t } = useI18n();
+  const phase2 = !!user?.features?.phase2_registry;
   return (
     <div className="shell">
       <header className="topbar">
@@ -44,11 +45,23 @@ export default function Layout() {
         </NavLink>
         <span className="badge">{t("app.badge")}</span>
         <nav className="nav" aria-label={t("nav.main")}>
-          <NavLink to="/" end>
-            {t("nav.new")}
-          </NavLink>
-          <NavLink to="/history">{t("nav.history")}</NavLink>
+          {/* Links by role are a convenience only; the server checks every request. */}
+          {user?.role === "SYSTEM_ADMIN" ? (
+            <NavLink to="/admin">{t("nav.admin")}</NavLink>
+          ) : user?.role === "PATIENT" ? (
+            <NavLink to="/care">{t("nav.care")}</NavLink>
+          ) : (
+            <>
+              <NavLink to="/" end>
+                {t("nav.new")}
+              </NavLink>
+              <NavLink to="/history">{t("nav.history")}</NavLink>
+            </>
+          )}
+          {user?.role === "DOCTOR" && phase2 && <NavLink to="/patients">{t("nav.patients")}</NavLink>}
+          {user?.role === "DOCTOR" && <NavLink to="/verification">{t("nav.verification")}</NavLink>}
           <NavLink to="/about">{t("nav.about")}</NavLink>
+          <NavLink to="/account">{t("nav.account")}</NavLink>
         </nav>
         <div className="account">
           <LanguageSwitch />

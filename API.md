@@ -37,6 +37,15 @@ checkpoint (see the NLP section of the LiverSira-AI README).
 | `LIVERSIRA_IMAGE_DEVICE` | auto | `cpu` or `cuda` for the image model (the Hugging Face Space uses `cpu`) |
 | `LIVERSIRA_ML_ROOT` | `ml/` | A LiverSira-AI checkout: frozen code and model files |
 | `LIVERSIRA_STATIC_DIR` | unset | The built web app (`frontend/dist`). When set, the API serves it too, on the same origin (the Docker image does this) |
+| `LIVERSIRA_LEGACY_PREDICTIONS_ENABLED` | `false` | Turns the retired `POST /api/predictions/*` writes back on (they skip the image checks; audit F-03) |
+| `LIVERSIRA_DEMO_RETENTION_DAYS` | `0` | Research-demo retention: new cases are deleted this many days after they were made (hourly, and by `python -m liversira_api.retention`). `0` keeps them |
+| `LIVERSIRA_REGISTRATION_OPEN` | `true` | `false` closes sign-up (403); existing accounts still sign in |
+| `LIVERSIRA_DOCS_ENABLED` | off in production | `/docs`, `/redoc` and `/openapi.json` (on in development) |
+| `LIVERSIRA_AUTH_RATE_LIMIT_PER_MINUTE` | `10` | Sign-in and sign-up attempts per client address per minute (429 above); `0` turns it off |
+| `LIVERSIRA_REVERIFY_ON_CREDENTIAL_CHANGE` | `true` | An approved doctor who changes licence or specialty goes back to PENDING (decision D-07) |
+| `LIVERSIRA_PHASE2_REGISTRY` | `false` | Phase 2 preview (patients, care links, consent, patient reports). Synthetic patients only: PENDING_APPROVAL for real use |
+| `LIVERSIRA_FORWARDED_ALLOW_IPS` | `*` | Container and Space only: the proxy addresses whose `X-Forwarded-For` is trusted (audit F-21). Set it where the proxy's address is known |
+| `LIVERSIRA_AI_COMMIT` | unset | The LiverSira-AI commit, recorded with each inference when `ml/` has neither `.git` nor an `AI_COMMIT` file |
 
 The web app reads `VITE_API_URL` at build time when the API is on another origin.
 Tables are created at start-up (`create_all`) for development and tests. Deployed databases are
@@ -52,20 +61,113 @@ routes need `Authorization: Bearer <token>`, and each user sees only their own c
 | POST | `/api/auth/register` | `{email, full_name, password}` → token. Password: 8+ characters with a letter and a digit. 409 if the e-mail exists |
 | POST | `/api/auth/login` | `{email, password}` → token. 401 on a wrong e-mail or password (same answer for both) |
 | POST | `/api/auth/token` | The same sign-in as a form, for `/docs` |
-| GET | `/api/auth/me` | The signed-in user |
-| GET | `/api/models` | The two models and whether each is loaded or unavailable |
-| POST | `/api/cases` | Multipart `image` (JPG or PNG), optional `report_text`, `same_exam` (bool). Runs both models, builds the Case review content and saves the case with its image. 413 too large, 415 not a JPG/PNG, 503 image model missing. A missing report model does not fail the case: its `report.status` is `unavailable` |
+| GET | `/api/auth/me` | The signed-in user with `role`, `account_status`, `verification_status`, `capabilities` and the server's `features` |
+| POST | `/api/auth/logout` | Sign out everywhere: every token of the account stops working |
+| GET | `/api/capabilities` | The server's feature flags and the signed-in actor's capabilities |
+| GET | `/api/admin/users` | SYSTEM_ADMIN: accounts (metadata only): `q`, `role`, `account_status`, `limit`, `offset` |
+| POST | `/api/admin/users/{id}/status` | SYSTEM_ADMIN: `{status: ACTIVE\|SUSPENDED\|DISABLED, reason}`. Suspending ends the account's sessions; an admin cannot change their own |
+| GET | `/api/doctor/profile` | DOCTOR: the professional profile, verification status and history (NOT_SUBMITTED when there is none) |
+| PUT | `/api/doctor/profile` | DOCTOR: `{license_number, license_authority, specialty, institution?, country?}`. An APPROVED doctor who changes licence or specialty goes back to PENDING (`LIVERSIRA_REVERIFY_ON_CREDENTIAL_CHANGE`) |
+| POST | `/api/doctor/profile/submit` | DOCTOR: ask for verification (NOT_SUBMITTED, REJECTED or REVOKED → PENDING) |
+| GET | `/api/admin/verifications` | SYSTEM_ADMIN: profiles by `status` (default PENDING) |
+| POST | `/api/admin/verifications/{user_id}/decision` | SYSTEM_ADMIN: `{decision: approve\|reject\|revoke, reason}`; never about their own account |
+| POST | `/api/patients` | Phase 2, verified DOCTOR: `{display_name, birth_year?, sex?, synthetic: true}` → the patient and a one-time `invite_token` (7 days) |
+| GET | `/api/patients` | Phase 2, DOCTOR: their patients with the newest care link, the consent and whether `access` is open now |
+| GET | `/api/patients/{id}` | Phase 2: one patient, only through an ACTIVE link with GRANTED consent (else 404, audited) |
+| POST | `/api/patients/{id}/invitation` | Phase 2: a new invitation when the last link is no longer INVITED or ACTIVE |
+| POST | `/api/care-links/{id}/cancel` · `/end` | Phase 2, the doctor: withdraw an invitation, or end care (`{reason?}`) |
+| POST | `/api/care/invitations/preview` · `/claim` · `/decline` | Phase 2, no sign-in (the token is the credential, rate limited): see the invitation; create the PATIENT account with consent; decline |
+| POST | `/api/care/invitations/accept` | Phase 2, a signed-in PATIENT accepts a new invitation to their own record |
+| GET | `/api/me/care-links` · POST `/api/me/care-links/{id}/revoke` | Phase 2, PATIENT: their doctors; remove a doctor's access |
+| GET · POST | `/api/me/consents` | Phase 2, PATIENT: consent history; grant or withdraw (`{status, version}`), a new row each time |
+| GET | `/api/cases/{id}/review` | The case's reviews, decisions, patient report and `publish_blockers` (the case's doctor; a patient's case needs care access) |
+| POST | `/api/cases/{id}/reviews` | `{acknowledged_flags, interpretation, next_action}`: a new review (append-only). Works on private research cases too |
+| POST | `/api/cases/{id}/decisions` | `{kind: MANUAL_REVIEW\|NO_FURTHER_ACTION\|FOLLOW_UP\|REFER, rationale}` (append-only) |
+| POST | `/api/cases/{id}/patient-report/revisions` | Phase 2, a patient's case: `{body, reason?}`, a new revision each time; a correction after publishing needs `reason` |
+| POST | `/api/cases/{id}/patient-report/publish` | Phase 2: release the newest revision. 409 with `blockers` without a review acknowledging every flag, or without a usable image result and no MANUAL_REVIEW decision |
+| GET | `/api/me/examinations` · `/api/me/examinations/{id}` | Phase 2, PATIENT: their examinations with a neutral status, and the published report only (an allowlist: never AI output) |
+| GET | `/api/admin/audit` | SYSTEM_ADMIN: the audit trail, newest first: `action`, `actor_user_id`, `target_type`, `target_id` |
+| GET | `/api/auth/me/export` | A zip of the user's own data: account, cases (review content, report, inference records, image) and legacy predictions |
+| DELETE | `/api/auth/me` | `{password}` → 204. Deletes the account with all its cases, images, reports, records and predictions. 401 on a wrong password |
+| GET | `/api/models` | The two models, whether each is loaded or unavailable, and their versions (`version`, `version_label`, `validation_status`), read from the AI package's frozen files. The reason a model is unavailable is only in the server log |
+| POST | `/api/cases` | Multipart `image` (JPG or PNG), `liver_confirmed` (must be `true`: no model checks the organ, 422 otherwise), `deidentified_confirmed` (must be `true`: the data is synthetic or de-identified, recorded as `data_attestation`), optional `report_text`, `same_exam` (bool). Runs both models, builds the Case review content and saves the case with its image and one immutable inference record per model run (`inferences`). 413 too large, 415 not a JPG/PNG, 503 image model missing. A missing report model does not fail the case: its `report.status` is `unavailable` |
+| GET | `/api/cases/{id}/inferences` | The case's inference records with their provenance: artifact checksums, calibration and preprocessing versions, the pipeline's own `versions`, the liver-text filter the Platform ran (`upstream_preprocessing`), the input's SHA-256 and checks, the runtime (torch, device), the AI commit and the request's correlation ID |
 | POST | `/api/cases/validate` | Multipart `image`. Checks the image before analysis and stores nothing (see *Image checks*) |
 | GET | `/api/cases` | The user's cases, newest first: `flagged` (true/false), `q` (image file name), `limit`, `offset` |
 | GET | `/api/cases/{id}` | One case, as `POST` returned it |
-| GET | `/api/cases/{id}/image` | The case's image as uploaded |
+| GET | `/api/cases/{id}/image` | The case's stored image: re-encoded without metadata (EXIF, text chunks), orientation applied. Cases saved before migration 0003: as uploaded |
 | DELETE | `/api/cases/{id}` | Delete the case with its image and report |
-| POST | `/api/predictions/image` | Multipart `file` (PNG, JPEG or BMP) and optional `patient_label`. 413 too large, 415 not an image, 503 model missing |
-| POST | `/api/predictions/report` | `{text, patient_label?}`. The liver sentences are kept first (frozen `liver_text` filter), then pipeline 1.2 runs |
+| POST | `/api/predictions/image` | **Retired** (410) unless `LIVERSIRA_LEGACY_PREDICTIONS_ENABLED`: use `/api/cases`. Multipart `file` and optional `patient_label`; skips the image checks |
+| POST | `/api/predictions/report` | **Retired** (410) unless enabled. `{text, patient_label?}` |
 | GET | `/api/predictions` | History, newest first: `kind`, `q` (label search), `limit`, `offset` |
 | GET | `/api/predictions/{id}` | One result with the model's full output |
 | DELETE | `/api/predictions/{id}` | Delete one result |
 | GET | `/api/health` | Liveness |
+
+Every response carries an `X-Request-ID` header (the caller's own, when it is a plain token of 8–64
+letters, digits, `.`, `_` or `-`); the same ID is stored with the inference records it created.
+
+## Roles, sessions and the audit trail (audit Slice 3)
+
+Every account has one primary role: `DOCTOR` (sign-up), `PATIENT` (by a doctor's invitation, Phase 2),
+`COORDINATOR` (not available until decision D-06) or `SYSTEM_ADMIN`, which is never registrable and
+is provisioned with `python -m liversira_api.identity.provision_admin --email … --name …` (password
+from `LIVERSIRA_ADMIN_PASSWORD` or asked). Accounts made before migration 0004 are active doctors
+with their private research cases (decision N-06).
+
+Tokens carry the user id, issuer, audience, a `jti` and `ver`, never a role. The role and status are
+read from the database on every request; `ver` must equal the account's `token_version`, which sign-out
+everywhere and a suspension bump. Every route asks a deny-by-default policy (`policies/`) and answers a
+non-disclosing 404 for records the caller may not see. Sign-in and sign-up are rate limited.
+
+`audit_events` is append-only (the ORM refuses updates and deletes): sign-up, sign-in (including
+failures and rate-limit refusals), sign-out, case creation and deletion, exports, account deletion,
+retention deletions and every admin and verification decision, with the request's correlation ID and a
+salted hash of the client address. It never holds report text, images, names or model outputs.
+Responses carry a Content-Security-Policy (frames only from Hugging Face), `nosniff`, `no-referrer`
+and, in production, HSTS.
+
+## Doctor verification (audit Slice 4)
+
+`doctor_profiles` holds the licence, issuer, specialty and institution with the current status;
+`doctor_verifications` is the append-only history (who, when, why, and a snapshot of the details).
+The state machine is in `identity/doctor.py`: NOT_SUBMITTED → PENDING → APPROVED or REJECTED;
+APPROVED → REVOKED, or back to PENDING on a credential change; REJECTED and REVOKED can be resubmitted.
+Unverified doctors keep their private research cases; anything about a patient needs APPROVED. Accounts
+made before Slice 4 are NOT_SUBMITTED. Verifying real doctors waits for decision D-02 (who verifies).
+
+## Patients, care links and consent (audit Slice 5, Phase 2)
+
+Off unless `LIVERSIRA_PHASE2_REGISTRY=true` (every route answers 404), and synthetic patients only:
+using it with real patients is PENDING_APPROVAL (decisions D-01, D-04). `patient_profiles` hold a
+pseudonymous `public_ref` and minimal fields; the AI never receives them. A verified doctor invites;
+the invitation token is shown once and stored as a SHA-256. `care_links` move INVITED → ACTIVE |
+DECLINED | CANCELLED | EXPIRED (lazily, when read) and ACTIVE → ENDED (doctor) | REVOKED (patient).
+`consent_records` are append-only and versioned (`v1-draft` until the consent text is approved); the
+newest `care_link_access` row decides. A doctor sees a patient only with an ACTIVE link of their own,
+GRANTED consent and an APPROVED verification (`policies/patients.py`); anything else is a 404 at once.
+
+## Review and patient reports (audit Slice 6)
+
+`clinical_reviews` and `clinical_decisions` are append-only; a review moves the case's `review_state`
+from NOT_STARTED to REVIEWED, publishing to RELEASED. `POST /api/cases` takes an optional `patient_id`
+(Phase 2): the case is then a patient's examination (`case_type` patient, `visibility_state` CARE_TEAM,
+never deleted by the demo retention nor by its doctor) and its doctor sees it only while the care link
+and consent are open. `patient_reports` hold the status and the published revision; `report_revisions`
+are append-only (decision D-09). Patients read `/api/me/examinations`, built from an allowlist
+(`PatientExamination`): a test checks that no AI field name or result ever appears in a patient answer.
+
+## Inference records (audit Slice 1)
+
+`liversira_api/ai/adapter.py` is the only module that imports `liversira_ai`. Each model run on a
+case is one insert-only row in `ai_inferences` (the ORM refuses an update), with `status` one of
+`succeeded`, `rejected_input`, `failed`, `not_ready`, `abstained`, the AI package's output verbatim,
+and the provenance read from its frozen files (`ai/registry.py`): checkpoint hashes and thresholds
+from `calibration.json`, preprocessing from `config.yaml`, and the Phase 8 freeze hashes for the
+report pipeline. `provenance_completeness` is `complete`, `partial` (a field was missing), or
+`legacy_partial` for cases saved before migration 0002, which are backfilled from their stored
+content with null checksums (never invented). `model_versions` lists every version served, all
+`RESEARCH_ONLY`.
 
 ## What is explained, and what is not
 
@@ -123,7 +225,12 @@ and `backend/scripts/calibrate_image_checks.py` measures them again.
 report text, the same-examination answer, a summary for the history list, and the Case review
 content with both model outputs as JSON); and `predictions` (kind, label, summary, score, review
 flag, the model output as JSON, the report text or the image's file name and SHA-256: images sent
-to `/api/predictions/image` are not stored). Deleting a case or an account deletes its images.
+to `/api/predictions/image` are not stored). Images are in `image_assets` (`storage/`, database
+backend), without metadata; the hash of the upload the model read is kept as `original_sha256`.
+Burned-in text in the pixels is not removed, which is why each upload needs the de-identification
+confirmation. Deleting a case deletes its image and records; `DELETE /api/auth/me` deletes an
+account with everything in it, and `GET /api/auth/me/export` downloads it first. With
+`LIVERSIRA_DEMO_RETENTION_DAYS` set, cases are also deleted when they expire.
 The New case screen asks users not to include names or patient IDs.
 
 ## Tests

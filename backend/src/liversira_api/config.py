@@ -17,6 +17,12 @@ def _list(value: str) -> list[str]:
     return [item.strip() for item in value.split(",") if item.strip()]
 
 
+def _bool(value: str | None, default: bool) -> bool:
+    if value is None or value.strip() == "":
+        return default
+    return value.strip().lower() in ("1", "true", "yes", "on")
+
+
 @dataclass(frozen=True)
 class Settings:
     environment: str = "development"
@@ -32,10 +38,30 @@ class Settings:
     ml_root: Path = DEFAULT_ML_ROOT
     # The built web app (``frontend/dist``). When set, the API also serves it, so both run on one origin.
     static_dir: Path | None = None
+    # ── feature flags and limits added by the audit plan's slices (all default to the safe side) ──
+    # Slice 1: the old /api/predictions write endpoints skip the image checks (audit F-03). Off: 410.
+    legacy_predictions_enabled: bool = False
+    # Slice 2: research-demo cases are deleted this many days after they were made (0: kept).
+    demo_retention_days: int = 0
+    # Slice 2 (decision N-03): whether anyone may create an account.
+    registration_open: bool = True
+    # Slice 3: /docs and /openapi.json. None: on in development, off in production (F-19).
+    docs_enabled: bool | None = None
+    # Slice 3: sign-in and sign-up attempts per client address per minute (F-11). 0: no limit.
+    auth_rate_limit_per_minute: int = 10
+    # Slice 4 (decision D-07): a changed licence or specialty sends an approved doctor back to review.
+    reverify_on_credential_change: bool = True
+    # Slices 5-6: patients, consent, CareLink and patient reports. Phase 2, PENDING_APPROVAL: synthetic
+    # data only. Off: those endpoints answer 404 and the web app hides them.
+    phase2_registry: bool = False
 
     @property
     def production(self) -> bool:
         return self.environment == "production"
+
+    @property
+    def show_docs(self) -> bool:
+        return (not self.production) if self.docs_enabled is None else self.docs_enabled
 
 
 def load_settings(env: dict[str, str] | None = None) -> Settings:
@@ -62,6 +88,14 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         image_device=env.get("LIVERSIRA_IMAGE_DEVICE") or None,
         ml_root=Path(env.get("LIVERSIRA_ML_ROOT", DEFAULT_ML_ROOT)),
         static_dir=Path(env["LIVERSIRA_STATIC_DIR"]) if env.get("LIVERSIRA_STATIC_DIR") else None,
+        legacy_predictions_enabled=_bool(env.get("LIVERSIRA_LEGACY_PREDICTIONS_ENABLED"), False),
+        demo_retention_days=int(env.get("LIVERSIRA_DEMO_RETENTION_DAYS") or 0),
+        registration_open=_bool(env.get("LIVERSIRA_REGISTRATION_OPEN"), True),
+        docs_enabled=_bool(env["LIVERSIRA_DOCS_ENABLED"], False) if env.get("LIVERSIRA_DOCS_ENABLED") else None,
+        auth_rate_limit_per_minute=int(env.get("LIVERSIRA_AUTH_RATE_LIMIT_PER_MINUTE") or
+                                       defaults.auth_rate_limit_per_minute),
+        reverify_on_credential_change=_bool(env.get("LIVERSIRA_REVERIFY_ON_CREDENTIAL_CHANGE"), True),
+        phase2_registry=_bool(env.get("LIVERSIRA_PHASE2_REGISTRY"), False),
     )
 
 

@@ -4,9 +4,10 @@ Each check says what it found and whether it is a fixed rule or a heuristic:
 
 - ``file``: a readable JPG or PNG (fixed rule).
 - ``resolution``: the image is large enough to show a lesion (fixed rule on pixel size).
-- ``colour``: the share of strongly coloured pixels, with the image model's own rule
-  (``liversira_ai.cv.calipers.colored_fraction``: channel spread >= 60, at most 0.5%). Above it the
-  frame is Doppler or colour CEUS, which the model does not accept, so the image is refused.
+- ``colour``: the share of strongly coloured pixels, computed by the image model's own function and
+  limit (``liversira_ai.cv.calipers.colored_fraction`` and ``MAX_COLORED_FRACTION``: channel spread
+  >= 60, at most 0.5%), imported through the AI adapter rather than copied (audit F-08). Above it
+  the frame is Doppler or colour CEUS, which the model does not accept, so the image is refused.
 - ``sharpness``: variance of the Laplacian (heuristic), the lower of the whole image's and the
   imaged tissue's alone (overlay text and calipers clipped), so that sharp annotations cannot hide
   a blurred scan. Low means blurred or smoothed. Very low is refused.
@@ -21,6 +22,9 @@ The heuristic thresholds were tuned on SMC-LUD (5,385 frames of ``original_data`
 caliper sets), on blurred, downscaled and cropped copies of 360 of them, and on photos, documents
 and MRI slices; ``docs/image-checks-calibration.md`` has the numbers. A threshold that refuses was
 set below every sharp SMC-LUD frame but a handful, so refusals are rare on real scans.
+
+The colour check is the model's own rule. Every other check is a Platform pre-check, versioned as
+``IMAGE_CHECKS_VERSION`` and recorded with each AI inference (``ai_inferences.input_validation``).
 """
 
 import io
@@ -30,14 +34,16 @@ from typing import Any, Literal
 import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from liversira_api.ai.adapter import colour_rule
+
+IMAGE_CHECKS_VERSION = "image_checks_v1"
 Status = Literal["pass", "warn", "fail", "manual"]
 
 FORMATS = {"PNG": "image/png", "JPEG": "image/jpeg"}
 MAX_PIXELS = 40_000_000
 MIN_SIDE = 128  # below: refused
 GOOD_SIDE = 224  # the model's input size; below: warned
-MAX_COLORED_FRACTION = 0.005  # liversira_ai.cv.calipers.MAX_COLORED_FRACTION
-COLOR_SPREAD = 60
+_ai_colored_fraction, MAX_COLORED_FRACTION = colour_rule()
 # Laplacian variance on the 512 px grey image (the lower of the whole image's and the tissue's).
 # SMC-LUD: 1 of 5,385 frames is under BLUR_FAIL, 39 under BLUR_WARN; a Gaussian blur of 2 px puts
 # 89% of them under BLUR_FAIL and all of them under BLUR_WARN.
@@ -54,9 +60,11 @@ MIN_CORNER_BACKGROUND = 0.15  # share of the corners that is scan background; un
 
 
 def colored_fraction(rgb: np.ndarray) -> float:
-    """Share of strongly coloured pixels: the same rule as the image model's colour check."""
-    rgb = rgb.astype(np.int16)
-    return float(((rgb.max(2) - rgb.min(2)) >= COLOR_SPREAD).mean())
+    """Share of strongly coloured pixels: the image model's own colour check.
+
+    The model applies it to the EXIF-oriented RGB image after its near-black clamp, which is off in
+    v1 preprocessing (``BLACK_CLAMP = 0``), so the same input gives the same value here."""
+    return float(_ai_colored_fraction(rgb))
 
 
 def laplacian_variance(grey: np.ndarray) -> float:

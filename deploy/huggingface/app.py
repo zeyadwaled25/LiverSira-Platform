@@ -79,7 +79,7 @@ def main() -> None:
         app = ZeroGPUMiddleware(app)
     # One worker: each worker would load its own copy of the models.
     uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "7860")),
-                proxy_headers=True, forwarded_allow_ips="*")
+                proxy_headers=True, forwarded_allow_ips=os.environ.get("LIVERSIRA_FORWARDED_ALLOW_IPS", "*"))
 
 
 if __name__ == "__main__":

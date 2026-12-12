@@ -1,0 +1,34 @@
+{
+  "compared": false,
+  "flags": [],
+  "image": {
+    "input_name": "scan.png",
+    "label": null,
+    "message": "Not analysed: this looks like a CEUS or Doppler image. The model accepts B-mode images only.",
+    "model_details": "CV C2 · ensemble of 3 seeds · v1 preprocessing",
+    "note": null,
+    "result": {
+      "caveats": [
+        "Research prototype for a graduation project. It is not a medical device and must not be used to diagnose or treat anyone.",
+        "The model only separates HCC from Hemangioma. It has no 'normal' or 'other lesion' answer, so every accepted image gets one of the two.",
+        "On its training data the model also relies on the image frame (corners, aspect ratio), not only the lesion, and it has not been tested on images from other hospitals or machines.",
+        "The threshold favours finding HCC (at least 95% of HCC images on Validation), so some Hemangiomas are called HCC."
+      ],
+      "colored_fraction": 0.2,
+      "decision": null,
+      "explanation": [
+        "colored"
+      ],
+      "model": "CV C2 (square_layer4_rrc): 3 x ResNet-18, calibrated",
+      "note": "note",
+      "p_hcc": null,
+      "status": "rejected",
+      "threshold": 0.362,
+      "warning": "colored"
+    },
+    "status": "rejected"
+  },
+  "notes": {},
+  "report": null,
+  "same_exam": true
+}

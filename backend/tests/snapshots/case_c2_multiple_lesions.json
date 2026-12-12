@@ -1,0 +1,134 @@
+{
+  "compared": true,
+  "flags": [
+    {
+      "code": "unquantified_count_from_c3",
+      "field": "lesion_count",
+      "field_name": "Number of lesions",
+      "message": "The report describes lesions without a number (for example “multiple”). No count is shown — read the report text.",
+      "pipeline_code": "unquantified_count_from_c3"
+    }
+  ],
+  "image": {
+    "input_name": "scan.png",
+    "label": "hemangioma-like",
+    "message": "The research model classified this image as hemangioma-like.",
+    "model_details": "CV C2 · ensemble of 3 seeds · v1 preprocessing",
+    "note": "This model assumes a lesion is present. It does not detect lesions or confirm a normal liver.",
+    "result": {
+      "caveats": [
+        "Research prototype for a graduation project. It is not a medical device and must not be used to diagnose or treat anyone.",
+        "The model only separates HCC from Hemangioma. It has no 'normal' or 'other lesion' answer, so every accepted image gets one of the two.",
+        "On its training data the model also relies on the image frame (corners, aspect ratio), not only the lesion, and it has not been tested on images from other hospitals or machines.",
+        "The threshold favours finding HCC (at least 95% of HCC images on Validation), so some Hemangiomas are called HCC."
+      ],
+      "colored_fraction": 0.0,
+      "decision": "Hemangioma",
+      "explanation": [
+        "The model gives a probability of 10% that the lesion is HCC rather than Hemangioma.",
+        "This is below the decision threshold of 36%, so the result is Hemangioma.",
+        "The probability is calibrated: it was adjusted on held-out images so that, on data like the training set, it matches how often that answer is right."
+      ],
+      "model": "CV C2 (square_layer4_rrc): 3 x ResNet-18, calibrated",
+      "note": "note",
+      "p_hcc": 0.1,
+      "status": "ok",
+      "threshold": 0.362,
+      "warning": null
+    },
+    "status": "ok"
+  },
+  "notes": {},
+  "report": {
+    "fields_shown": true,
+    "lesion_count": {
+      "label": "Not stated in the report",
+      "quote": null,
+      "state": "not_stated",
+      "value": null
+    },
+    "lesion_mentioned": {
+      "detail": "Inferred from the whole report — read the report text",
+      "quote": null,
+      "source": "P1",
+      "state": "inferred",
+      "value": "Yes"
+    },
+    "model_details": "Report reader · pipeline 1.2 · parser v1.2",
+    "pipeline_flags": [
+      {
+        "code": "unquantified_count_from_c3",
+        "detail": "unquantified_count_from_c3",
+        "severity": "review"
+      }
+    ],
+    "result": {
+      "caveats": [
+        "Research prototype for a graduation project. It is not a medical device and must not be used to diagnose or treat anyone.",
+        "The text models were developed and tested on CT reports only; no ultrasound report has been tested yet.",
+        "Only lesion presence and lesion count are reported. Segments, attenuation and size are not ready, so no value is given for them."
+      ],
+      "count_reason": "c3_fallback",
+      "count_source": "C3",
+      "evidence_spans": [],
+      "explanation": [
+        "The presence model says a liver lesion is present (score 0.90, not calibrated).",
+        "Lesion count: 2. The rule-based parser found no count, so the ClinicalBERT model estimated it.",
+        "Flagged for review by a person: see the review flags."
+      ],
+      "fields": [
+        {
+          "field": "presence",
+          "score": 0.9,
+          "source": "P1",
+          "status": "extracted",
+          "value": true
+        },
+        {
+          "field": "count",
+          "reason": "c3_fallback",
+          "source": "C3",
+          "status": "extracted",
+          "value": "2"
+        }
+      ],
+      "has_lesion": true,
+      "lesion_count": "2",
+      "lesion_statement": {
+        "evidence": [
+          {
+            "original_end": 178,
+            "original_start": 64,
+            "text": "Multiple well-defined hyperechoic lesions are seen in the right lobe, the largest measuring 1.6 cm in segment VII."
+          },
+          {
+            "original_end": 278,
+            "original_start": 225,
+            "text": "IMPRESSION: Multiple hyperechoic focal liver lesions."
+          }
+        ],
+        "reason": null,
+        "stated": true
+      },
+      "liver_described": true,
+      "liver_text": "FINDINGS: Liver is normal in size with homogeneous echotexture. Multiple well-defined hyperechoic lesions are seen in the right lobe, the largest measuring 1.6 cm in segment VII. IMPRESSION: Multiple hyperechoic focal liver lesions.",
+      "model": "NLP pipeline 1.2 (P1 presence + hybrid H count)",
+      "needs_review": true,
+      "presence_score": 0.9,
+      "review_flags": [
+        {
+          "code": "unquantified_count_from_c3",
+          "detail": "unquantified_count_from_c3",
+          "severity": "review"
+        }
+      ],
+      "status": "ok",
+      "versions": {
+        "pipeline": "1.2.0"
+      }
+    },
+    "status": "ok",
+    "text": "FINDINGS: Liver is normal in size with homogeneous echotexture. Multiple well-defined hyperechoic lesions are seen in the right lobe, the largest measuring 1.6 cm in segment VII. Portal vein is patent. No biliary dilatation.\nIMPRESSION: Multiple hyperechoic focal liver lesions."
+  },
+  "same_exam": true
+}

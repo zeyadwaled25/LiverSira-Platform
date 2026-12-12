@@ -106,7 +106,9 @@ def seed(c: Client, folder: Path) -> bool:
         path = images[key]
         upload = path.with_name(f"demo-case-{number}{path.suffix.lower()}")
         report = (REPORTS / report_file).read_text(encoding="utf-8")
-        status, case, _ = c.multipart("/api/cases", {"report_text": report, "same_exam": str(same).lower()},
+        status, case, _ = c.multipart("/api/cases", {"report_text": report, "same_exam": str(same).lower(),
+                                                         "liver_confirmed": "true",
+                                       "deidentified_confirmed": "true"},
                                       "image", path, upload_name=upload.name)
         if status != 201:
             print(f"  case {number} ({path.name}): FAILED {status} {case}")

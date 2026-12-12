@@ -1,0 +1,19 @@
+[
+  "DELETE /api/cases/{case_id}",
+  "DELETE /api/predictions/{prediction_id}",
+  "GET /api/auth/me",
+  "GET /api/cases",
+  "GET /api/cases/{case_id}",
+  "GET /api/cases/{case_id}/image",
+  "GET /api/health",
+  "GET /api/models",
+  "GET /api/predictions",
+  "GET /api/predictions/{prediction_id}",
+  "POST /api/auth/login",
+  "POST /api/auth/register",
+  "POST /api/auth/token",
+  "POST /api/cases",
+  "POST /api/cases/validate",
+  "POST /api/predictions/image",
+  "POST /api/predictions/report"
+]

@@ -3,11 +3,19 @@
 const BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
 const TOKEN_KEY = "liversira.token";
 
+export type Role = "DOCTOR" | "COORDINATOR" | "PATIENT" | "SYSTEM_ADMIN";
+
 export interface User {
   id: number;
   email: string;
   full_name: string;
   created_at: string;
+  role?: Role;
+  account_status?: string;
+  /** Only from /api/auth/me. The web app uses them to show screens; the server checks every request. */
+  verification_status?: string;
+  capabilities?: string[];
+  features?: Record<string, boolean>;
 }
 
 export interface TokenResponse {
@@ -129,6 +137,15 @@ export type CaseReport =
     }
   | { status: "unavailable"; text: string; detail: string };
 
+export interface InferenceSummary {
+  id: string;
+  kind: "cv" | "nlp";
+  status: "succeeded" | "rejected_input" | "failed" | "not_ready" | "abstained";
+  model_version: string | null;
+  provenance_completeness: "complete" | "partial" | "legacy_partial";
+  created_at: string;
+}
+
 export interface Case {
   id: number;
   created_at: string;
@@ -138,6 +155,13 @@ export interface Case {
   report: CaseReport | null;
   flags: CaseFlag[];
   notes: Partial<Record<CaseField, string>>;
+  liver_confirmed?: boolean | null;
+  visibility_state?: string;
+  case_type?: string;
+  review_state?: string;
+  inferences?: InferenceSummary[];
+  /** Phase 2: the patient this examination is for (null for a private research case). */
+  patient_id?: number | null;
 }
 
 export type CheckId = "file" | "resolution" | "colour" | "sharpness" | "exposure" | "layout" | "liver";
@@ -168,6 +192,7 @@ export interface CaseSummary {
   same_exam: boolean;
   flag_count: number;
   flag_fields: string[];
+  expires_at?: string | null;
 }
 
 export interface CasePage {
@@ -184,6 +209,167 @@ export interface ModelInfo {
   loaded: boolean;
   available: boolean;
   detail: string | null;
+  kind?: "cv" | "nlp" | null;
+  version?: string | null;
+  version_label?: string | null;
+  validation_status?: string | null;
+}
+
+export interface DoctorProfile {
+  user_id: number;
+  license_number: string | null;
+  license_authority: string | null;
+  specialty: string | null;
+  institution: string | null;
+  country: string | null;
+  verification_status: "NOT_SUBMITTED" | "PENDING" | "APPROVED" | "REJECTED" | "REVOKED";
+  submitted_at: string | null;
+  decided_at: string | null;
+  history: {
+    from_status: string;
+    to_status: string;
+    event: string;
+    actor_user_id: number | null;
+    reason: string | null;
+    created_at: string;
+  }[];
+}
+
+export interface ProfileInput {
+  license_number: string;
+  license_authority: string;
+  specialty: string;
+  institution?: string | null;
+}
+
+export interface QueueItem extends DoctorProfile {
+  full_name: string;
+  email: string;
+}
+
+export interface Account {
+  id: number;
+  email: string;
+  full_name: string;
+  role: Role;
+  account_status: string;
+  verification_status: string;
+  created_at: string;
+  last_login_at: string | null;
+}
+
+export interface AuditEvent {
+  id: number;
+  occurred_at: string;
+  actor_user_id: number | null;
+  actor_role: string | null;
+  action: string;
+  target_type: string | null;
+  target_id: string | null;
+  outcome: string;
+  correlation_id: string | null;
+  details: Record<string, unknown> | null;
+}
+
+export type CareLinkStatus = "INVITED" | "ACTIVE" | "DECLINED" | "CANCELLED" | "EXPIRED" | "ENDED" | "REVOKED";
+
+export interface CareLink {
+  id: number;
+  status: CareLinkStatus;
+  created_at: string;
+  invite_expires_at: string | null;
+  accepted_at: string | null;
+  ended_at: string | null;
+  end_reason: string | null;
+}
+
+export interface Patient {
+  id: number;
+  public_ref: string;
+  display_name: string;
+  birth_year: number | null;
+  sex: string | null;
+  synthetic: boolean;
+  has_account: boolean;
+  consent: "GRANTED" | "WITHDRAWN" | null;
+  access: boolean;
+  link: CareLink;
+}
+
+export interface PatientInput {
+  display_name: string;
+  birth_year?: number | null;
+  sex?: "female" | "male" | "other" | null;
+  synthetic: true;
+}
+
+export interface Invitation {
+  patient: Patient;
+  invite_token: string;
+  invite_expires_at: string;
+}
+
+export interface InvitationPreview {
+  doctor_name: string;
+  patient_display_name: string;
+  invite_expires_at: string;
+  consent_version: string;
+}
+
+export interface MyCareLink extends CareLink {
+  doctor_name: string;
+}
+
+export interface Consents {
+  current: Record<string, "GRANTED" | "WITHDRAWN" | null>;
+  history: {
+    purpose: string;
+    version: string;
+    status: string;
+    method: string;
+    created_at: string;
+  }[];
+  version: string;
+}
+
+export type NextAction = "none" | "follow_up" | "further_imaging" | "refer" | "discuss";
+export type DecisionKind = "MANUAL_REVIEW" | "NO_FURTHER_ACTION" | "FOLLOW_UP" | "REFER";
+
+export interface ReviewState {
+  case_id: number;
+  review_state: string;
+  flag_codes: string[];
+  reviews: {
+    id: number;
+    reviewer_user_id: number | null;
+    acknowledged_flags: string[];
+    interpretation: string;
+    next_action: NextAction;
+    created_at: string;
+  }[];
+  decisions: {
+    id: number;
+    decided_by_user_id: number | null;
+    kind: DecisionKind;
+    rationale: string;
+    created_at: string;
+  }[];
+  patient_report: {
+    status: "DRAFT" | "PUBLISHED";
+    published_at: string | null;
+    published_revision_no: number | null;
+    revisions: { id: number; revision_no: number; body: string; reason: string | null; created_at: string }[];
+  } | null;
+  publish_blockers: string[];
+}
+
+/** What a patient sees of an examination: never the AI output. */
+export interface Examination {
+  id: number;
+  examined_at: string;
+  status: "IN_PROGRESS" | "REPORT_AVAILABLE";
+  doctor_name: string;
+  report: { body: string; published_at: string; revision_no: number; corrected: boolean } | null;
 }
 
 export class ApiError extends Error {
@@ -209,6 +395,8 @@ export function setUnauthorizedHandler(handler: () => void) {
 function errorMessage(status: number, body: unknown): string {
   const detail = (body as { detail?: unknown } | null)?.detail;
   if (typeof detail === "string") return detail;
+  const message = (detail as { message?: unknown } | null)?.message;
+  if (typeof message === "string") return message;
   if (Array.isArray(detail)) {
     // FastAPI validation errors: [{loc: [...], msg: "..."}]
     return detail
@@ -261,19 +449,38 @@ export const api = {
       body: JSON.stringify({ email, full_name, password }),
     }),
   login: (email: string, password: string) =>
-    request<TokenResponse>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+    request<TokenResponse>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    }),
   me: () => request<User>("/api/auth/me"),
+  logout: () => request<void>("/api/auth/logout", { method: "POST" }),
   models: () => request<ModelInfo[]>("/api/models"),
   validateImage: (image: File) => {
     const form = new FormData();
     form.append("image", image);
-    return request<ImageValidation>("/api/cases/validate", { method: "POST", body: form });
+    return request<ImageValidation>("/api/cases/validate", {
+      method: "POST",
+      body: form,
+    });
   },
-  createCase: (image: File, reportText: string, sameExam: boolean) => {
+  createCase: (
+    image: File,
+    reportText: string,
+    sameExam: boolean,
+    liverConfirmed = true,
+    deidentified = true,
+    patientId: number | null = null,
+  ) => {
     const form = new FormData();
     form.append("image", image);
     if (reportText.trim()) form.append("report_text", reportText);
     form.append("same_exam", String(sameExam && reportText.trim().length > 0));
+    // The server refuses a case without it (no model checks the organ); the button needs the tick.
+    form.append("liver_confirmed", String(liverConfirmed));
+    // MVP-1: synthetic or de-identified data only; the server records this and refuses a case without it.
+    form.append("deidentified_confirmed", String(deidentified));
+    if (patientId !== null) form.append("patient_id", String(patientId));
     return request<Case>("/api/cases", { method: "POST", body: form });
   },
   cases: (params: { flagged?: boolean; q?: string; limit?: number; offset?: number }) =>
@@ -281,4 +488,107 @@ export const api = {
   getCase: (id: number) => request<Case>(`/api/cases/${id}`),
   caseImage: async (id: number) => (await send(`/api/cases/${id}/image`)).blob(),
   removeCase: (id: number) => request<void>(`/api/cases/${id}`, { method: "DELETE" }),
+  doctorProfile: () => request<DoctorProfile>("/api/doctor/profile"),
+  saveDoctorProfile: (profile: ProfileInput) =>
+    request<DoctorProfile>("/api/doctor/profile", {
+      method: "PUT",
+      body: JSON.stringify(profile),
+    }),
+  submitDoctorProfile: () => request<DoctorProfile>("/api/doctor/profile/submit", { method: "POST" }),
+  verificationQueue: (status = "PENDING") =>
+    request<{ items: QueueItem[]; total: number }>(`/api/admin/verifications?${queryString({ status })}`),
+  decideVerification: (userId: number, decision: "approve" | "reject" | "revoke", reason: string) =>
+    request<DoctorProfile>(`/api/admin/verifications/${userId}/decision`, {
+      method: "POST",
+      body: JSON.stringify({ decision, reason }),
+    }),
+  accounts: (q = "") => request<{ items: Account[]; total: number }>(`/api/admin/users?${queryString({ q })}`),
+  setAccountStatus: (userId: number, status: string, reason: string) =>
+    request<Account>(`/api/admin/users/${userId}/status`, {
+      method: "POST",
+      body: JSON.stringify({ status, reason }),
+    }),
+  auditTrail: (action = "") =>
+    request<{ items: AuditEvent[]; total: number }>(`/api/admin/audit?${queryString({ action, limit: 100 })}`),
+  // Phase 2 (behind the server's phase2_registry flag; synthetic patients only).
+  patients: () => request<Patient[]>("/api/patients"),
+  addPatient: (patient: PatientInput) =>
+    request<Invitation>("/api/patients", {
+      method: "POST",
+      body: JSON.stringify(patient),
+    }),
+  reinvite: (patientId: number) =>
+    request<Invitation>(`/api/patients/${patientId}/invitation`, {
+      method: "POST",
+    }),
+  cancelInvitation: (linkId: number) => request<CareLink>(`/api/care-links/${linkId}/cancel`, { method: "POST" }),
+  endCare: (linkId: number, reason: string) =>
+    request<CareLink>(`/api/care-links/${linkId}/end`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+  previewInvitation: (token: string) =>
+    request<InvitationPreview>("/api/care/invitations/preview", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
+  claimInvitation: (body: {
+    token: string;
+    email: string;
+    full_name: string;
+    password: string;
+    consent: boolean;
+    consent_version: string;
+  }) =>
+    request<TokenResponse>("/api/care/invitations/claim", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  acceptInvitation: (token: string, consent_version: string) =>
+    request<CareLink>("/api/care/invitations/accept", {
+      method: "POST",
+      body: JSON.stringify({ token, consent: true, consent_version }),
+    }),
+  declineInvitation: (token: string) =>
+    request<void>("/api/care/invitations/decline", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
+  myCareLinks: () => request<MyCareLink[]>("/api/me/care-links"),
+  revokeCareLink: (linkId: number, reason: string) =>
+    request<CareLink>(`/api/me/care-links/${linkId}/revoke`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+  myConsents: () => request<Consents>("/api/me/consents"),
+  setConsent: (status: "GRANTED" | "WITHDRAWN", version: string) =>
+    request<Consents>("/api/me/consents", {
+      method: "POST",
+      body: JSON.stringify({ status, version }),
+    }),
+  review: (caseId: number) => request<ReviewState>(`/api/cases/${caseId}/review`),
+  addReview: (
+    caseId: number,
+    body: { acknowledged_flags: string[]; interpretation: string; next_action: NextAction },
+  ) => request<ReviewState>(`/api/cases/${caseId}/reviews`, { method: "POST", body: JSON.stringify(body) }),
+  addDecision: (caseId: number, kind: DecisionKind, rationale: string) =>
+    request<ReviewState>(`/api/cases/${caseId}/decisions`, {
+      method: "POST",
+      body: JSON.stringify({ kind, rationale }),
+    }),
+  addReportRevision: (caseId: number, body: string, reason: string | null) =>
+    request<ReviewState>(`/api/cases/${caseId}/patient-report/revisions`, {
+      method: "POST",
+      body: JSON.stringify({ body, reason }),
+    }),
+  publishReport: (caseId: number) =>
+    request<ReviewState>(`/api/cases/${caseId}/patient-report/publish`, { method: "POST" }),
+  myExaminations: () => request<Examination[]>("/api/me/examinations"),
+  myExamination: (caseId: number) => request<Examination>(`/api/me/examinations/${caseId}`),
+  exportMe: async () => (await send("/api/auth/me/export")).blob(),
+  deleteMe: (password: string) =>
+    request<void>("/api/auth/me", {
+      method: "DELETE",
+      body: JSON.stringify({ password }),
+    }),
 };

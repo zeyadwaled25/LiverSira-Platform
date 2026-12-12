@@ -76,6 +76,18 @@ def requirements() -> list[str]:
     return [f"--extra-index-url {TORCH_CPU_INDEX}", *sorted(pins.values(), key=str.lower)]
 
 
+def ai_commit() -> str | None:
+    """The commit of the ml/ submodule, or None outside a git checkout."""
+    import subprocess
+
+    try:
+        out = subprocess.run(["git", "-C", str(ROOT / "ml"), "rev-parse", "HEAD"], capture_output=True, text=True,
+                             check=True)
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return out.stdout.strip() or None
+
+
 def _ignore_ml(directory: str, names: list[str]) -> set[str]:
     top = Path(directory).resolve() == (ROOT / "ml").resolve()
     return {n for n in names if (top and (n in ML_SKIP or n.startswith("."))) or n in {"__pycache__", ".git"}
@@ -124,6 +136,10 @@ def build_bundle(out: Path, nlp_files: Path | None = None) -> None:
     shutil.copytree(ROOT / "backend" / "migrations", out / "backend" / "migrations", ignore=skip)
     shutil.copy2(ROOT / "backend" / "alembic.ini", out / "backend" / "alembic.ini")
     shutil.copytree(ROOT / "ml", out / "ml", ignore=_ignore_ml)
+    # The bundle has no .git: record the LiverSira-AI commit for the inference records' provenance.
+    commit = ai_commit()
+    if commit:
+        (out / "ml" / "AI_COMMIT").write_text(commit + "\n", encoding="utf-8")
     shutil.copytree(web, out / "web")
     if nlp_files:
         add_nlp_files(out / "ml", nlp_files)

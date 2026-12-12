@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from liversira_api.security import MAX_PASSWORD_BYTES
 
@@ -40,6 +40,12 @@ class LoginRequest(BaseModel):
     password: str = Field(..., min_length=1)
 
 
+class DeleteAccountRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    password: str = Field(..., min_length=1, description="The account's password, asked again")
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -47,6 +53,15 @@ class UserOut(BaseModel):
     email: str
     full_name: str
     created_at: datetime
+    role: str = Field(default="DOCTOR", validation_alias=AliasChoices("primary_role", "role"),
+                      description="DOCTOR, COORDINATOR, PATIENT or SYSTEM_ADMIN (read from the database)")
+    account_status: str = "ACTIVE"
+
+
+class MeOut(UserOut):
+    verification_status: str = Field(default="NOT_SUBMITTED", description="Doctors: the verification status")
+    capabilities: list[str] = Field(default_factory=list, description="What this account may do (UX only)")
+    features: dict[str, bool] = Field(default_factory=dict, description="This server's feature flags")
 
 
 class TokenOut(BaseModel):
@@ -103,6 +118,10 @@ class ModelInfo(BaseModel):
     loaded: bool
     available: bool
     detail: str | None = None
+    kind: str | None = Field(default=None, description="cv or nlp")
+    version: str | None = Field(default=None, description="The model version, from the AI package's frozen files")
+    version_label: str | None = None
+    validation_status: str | None = Field(default=None, description="RESEARCH_ONLY for every model today")
 
 
 class ErrorOut(BaseModel):
@@ -129,6 +148,38 @@ class CaseSummary(BaseModel):
     same_exam: bool
     flag_count: int
     flag_fields: list[str]
+    expires_at: datetime | None = Field(default=None, description="When the demo retention deletes the case")
+    case_type: str = "research"
+    review_state: str = "NOT_STARTED"
+    patient_id: int | None = None
+
+
+class InferenceSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    kind: Literal["cv", "nlp"]
+    status: str = Field(..., description="succeeded, rejected_input, failed, not_ready or abstained")
+    model_version: str | None
+    provenance_completeness: str = Field(..., description="complete, partial or legacy_partial")
+    created_at: datetime
+
+
+class InferenceOut(InferenceSummary):
+    """The full, immutable inference record: the AI output and what it can be traced to."""
+
+    model_name: str | None
+    artifact_checksums: dict[str, Any] | None
+    preprocessing_version: str | None
+    calibration_version: str | None
+    pipeline_versions: dict[str, Any] | None
+    upstream_preprocessing: dict[str, Any] | None
+    input_sha256: str | None
+    input_validation: dict[str, Any] | None
+    runtime: dict[str, Any] | None
+    ai_repo_commit: str | None
+    correlation_id: str | None
+    output: dict[str, Any] | None
 
 
 class CaseOut(BaseModel):
@@ -140,6 +191,15 @@ class CaseOut(BaseModel):
     report: dict[str, Any] | None = Field(..., description="null when no report was added")
     flags: list[CaseFlag]
     notes: dict[str, str]
+    liver_confirmed: bool | None = Field(default=None, description="null on cases saved before it was required")
+    visibility_state: str = "PRIVATE"
+    case_type: str = "research"
+    review_state: str = "NOT_STARTED"
+    data_attestation: str | None = Field(default=None, description="What the uploader confirmed about the data")
+    expires_at: datetime | None = Field(default=None, description="When the demo retention deletes the case")
+    inferences: list[InferenceSummary] = Field(default_factory=list,
+                                               description="The immutable AI inference records of this case")
+    patient_id: int | None = Field(default=None, description="Phase 2: the patient's case; null for research cases")
 
 
 class CasePage(BaseModel):

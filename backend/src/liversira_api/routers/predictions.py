@@ -1,4 +1,9 @@
-"""Run the models and keep each result in the user's history."""
+"""The legacy single-model API (``/api/predictions``), frozen by the audit plan (F-03, decision N-01).
+
+The web app uses ``/api/cases``. These write endpoints skip the image checks, accept BMP and a
+free-text patient label, so they are off unless ``LIVERSIRA_LEGACY_PREDICTIONS_ENABLED`` is set
+(410 otherwise). Owners can still list, read and delete what they saved before.
+"""
 
 import hashlib
 import io
@@ -14,7 +19,7 @@ from liversira_api.explain import percent
 from liversira_api.deps import DbDep, ModelsDep, SettingsDep, UserDep
 from liversira_api.models import Prediction
 from liversira_api.schemas import ModelInfo, PredictionOut, PredictionPage, ReportRequest
-from liversira_api.services import ModelUnavailable
+from liversira_api.ai.adapter import ModelUnavailable
 
 router = APIRouter(prefix="/api", tags=["predictions"])
 
@@ -23,8 +28,23 @@ MAX_PIXELS = 40_000_000
 log = logging.getLogger(__name__)
 
 
+LEGACY_OFF = ("This endpoint is retired: use POST /api/cases, which checks the image first. "
+              "Existing predictions can still be listed, read and deleted.")
+
+
 def _unavailable(exc: ModelUnavailable) -> HTTPException:
-    return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, f"The model is not available on this server: {exc}")
+    # The reason is in the server log (audit F-18).
+    return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "The model is not available on this server.")
+
+
+def _legacy_writes(settings) -> None:
+    if not settings.legacy_predictions_enabled:
+        raise HTTPException(status.HTTP_410_GONE, LEGACY_OFF)
+
+
+def escape_like(text: str) -> str:
+    """``%`` and ``_`` in a search are plain characters, not wildcards (audit F-20)."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _clean_label(label: str | None) -> str | None:
@@ -64,17 +84,20 @@ def read_upload(file: UploadFile, max_mb: float) -> bytes:
 
 @router.get("/models", response_model=list[ModelInfo], tags=["models"])
 def list_models(models: ModelsDep) -> list[dict]:
-    """The two models, and whether each has loaded (they load on first use)."""
+    """The two models, whether each has loaded (they load on first use), and their versions, read from
+    the AI package's frozen files. The reason a model is unavailable is in the server log only."""
     return models.info()
 
 
 @router.post("/predictions/image", response_model=PredictionOut, status_code=status.HTTP_201_CREATED,
-             responses={413: {"description": "File too large"}, 415: {"description": "Not an image"},
+             deprecated=True, responses={410: {"description": "Retired (LIVERSIRA_LEGACY_PREDICTIONS_ENABLED is off)"},
+                                         413: {"description": "File too large"}, 415: {"description": "Not an image"},
                         503: {"description": "Model files missing on the server"}})
 def predict_image(user: UserDep, db: DbDep, models: ModelsDep, settings: SettingsDep,
                   file: Annotated[UploadFile, File(description="Liver ultrasound B-mode image")],
                   patient_label: Annotated[str | None, Form(max_length=120)] = None) -> Prediction:
-    """Classify one ultrasound image as HCC or Hemangioma and save the result."""
+    """Retired: use ``POST /api/cases``. Classify one image without the image checks and save the result."""
+    _legacy_writes(settings)
     data = read_upload(file, settings.max_upload_mb)
     image = read_image(data)
     try:
@@ -95,10 +118,12 @@ def predict_image(user: UserDep, db: DbDep, models: ModelsDep, settings: Setting
 
 
 @router.post("/predictions/report", response_model=PredictionOut, status_code=status.HTTP_201_CREATED,
-             responses={503: {"description": "Model files missing on the server"}})
+             deprecated=True, responses={410: {"description": "Retired"},
+                                         503: {"description": "Model files missing on the server"}})
 def analyze_report(body: ReportRequest, user: UserDep, db: DbDep, models: ModelsDep,
                    settings: SettingsDep) -> Prediction:
-    """Read lesion presence and count from report text and save the result."""
+    """Retired: use ``POST /api/cases``. Read lesion presence and count from report text and save it."""
+    _legacy_writes(settings)
     if len(body.text) > settings.max_report_chars:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                             f"The report is longer than {settings.max_report_chars} characters")
@@ -106,9 +131,9 @@ def analyze_report(body: ReportRequest, user: UserDep, db: DbDep, models: Models
         result = models.analyze_report(body.text)
     except ModelUnavailable as exc:
         raise _unavailable(exc)
-    except Exception:
+    except Exception as exc:
         # For example the ClinicalBERT base checkpoint could not be downloaded: say so, not "500".
-        log.exception("the report reader failed on this report")
+        log.error("the report reader failed on a report (%s)", type(exc).__name__)
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
                             "The report reader failed on this report. Try again in a minute.")
     if result["has_lesion"]:
@@ -138,7 +163,7 @@ def list_predictions(user: UserDep, db: DbDep,
     if kind:
         where.append(Prediction.kind == kind)
     if q:
-        where.append(Prediction.patient_label.ilike(f"%{q}%"))
+        where.append(Prediction.patient_label.ilike(f"%{escape_like(q)}%", escape="\\"))
     total = db.scalar(select(func.count()).select_from(Prediction).where(*where))
     rows = db.scalars(select(Prediction).where(*where)
                       .order_by(Prediction.created_at.desc(), Prediction.id.desc()).limit(limit).offset(offset)).all()
