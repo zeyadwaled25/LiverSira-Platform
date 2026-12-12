@@ -42,6 +42,9 @@ checkpoint (see the NLP section of the LiverSira-AI README).
 | `LIVERSIRA_REGISTRATION_OPEN` | `true` | `false` closes sign-up (403); existing accounts still sign in |
 | `LIVERSIRA_DOCS_ENABLED` | off in production | `/docs`, `/redoc` and `/openapi.json` (on in development) |
 | `LIVERSIRA_AUTH_RATE_LIMIT_PER_MINUTE` | `10` | Sign-in and sign-up attempts per client address per minute (429 above); `0` turns it off |
+| `LIVERSIRA_REVERIFY_ON_CREDENTIAL_CHANGE` | `true` | An approved doctor who changes licence or specialty goes back to PENDING (decision D-07) |
+| `LIVERSIRA_PHASE2_REGISTRY` | `false` | Phase 2 preview (patients, care links, consent, patient reports). Synthetic patients only: PENDING_APPROVAL for real use |
+| `LIVERSIRA_FORWARDED_ALLOW_IPS` | `*` | Container and Space only: the proxy addresses whose `X-Forwarded-For` is trusted (audit F-21). Set it where the proxy's address is known |
 | `LIVERSIRA_AI_COMMIT` | unset | The LiverSira-AI commit, recorded with each inference when `ml/` has neither `.git` nor an `AI_COMMIT` file |
 
 The web app reads `VITE_API_URL` at build time when the API is on another origin.

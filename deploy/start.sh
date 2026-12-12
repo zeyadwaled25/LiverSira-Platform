@@ -11,5 +11,7 @@ fi
 
 python -m liversira_api.migrate
 # One worker: each worker would load its own copy of the models.
+# Proxy headers are trusted from LIVERSIRA_FORWARDED_ALLOW_IPS (audit F-21): set it to the proxy's
+# address where it is known. "*" stays the default for hosts whose proxy address changes.
 exec uvicorn liversira_api.main:app --host 0.0.0.0 --port "${PORT:-7860}" \
-    --proxy-headers --forwarded-allow-ips "*"
+    --proxy-headers --forwarded-allow-ips "${LIVERSIRA_FORWARDED_ALLOW_IPS:-*}"

@@ -17,7 +17,7 @@ packages with one responsibility each, added one slice at a time and never moved
 | `audit/` | Append-only audit events |
 | `storage/` | `ImageStorage` protocol; database storage today, object storage later |
 | `identity/` | Roles, account status, doctor profile and verification, admin provisioning |
-| `registry/`, `care/`, `review/` | Phase 2 domain, behind default-off feature flags |
+| `registry/`, `care/`, `review/` | Phase 2 domain, behind default-off feature flags. As built (Slices 5–6) the care and review code is in `identity/patients.py`, `policies/patients.py`, `policies/review.py`, `routers/care.py` and `routers/review.py`; `registry/` waits for D-10 |
 
 Routers stay thin: parse, resolve the `Actor` server-side, call policies, serialize with a
 role-specific schema. Feature flags live in `Settings` and are published read-only at
