@@ -172,6 +172,8 @@ export interface Case {
   inferences?: InferenceSummary[];
   /** Phase 2: the patient this examination is for (null for a private research case). */
   patient_id?: number | null;
+  doctor_user_id?: number;
+  doctor_name?: string | null;
 }
 
 export type CheckId = "file" | "resolution" | "colour" | "sharpness" | "exposure" | "layout" | "liver";
@@ -206,6 +208,9 @@ export interface CaseSummary {
   review_state?: string;
   case_type?: string;
   patient_id?: number | null;
+  /** The doctor who filed the case; other doctors linked to the patient may only read it. */
+  doctor_user_id?: number;
+  doctor_name?: string | null;
 }
 
 export interface CasePage {
@@ -523,8 +528,15 @@ export const api = {
     if (patientId !== null) form.append("patient_id", String(patientId));
     return request<Case>("/api/cases", { method: "POST", body: form });
   },
-  cases: (params: { flagged?: boolean; q?: string; limit?: number; offset?: number; patient_id?: number }) =>
-    request<CasePage>(`/api/cases?${queryString(params)}`),
+  cases: (params: {
+    flagged?: boolean;
+    review?: "pending" | "done";
+    days?: number;
+    q?: string;
+    limit?: number;
+    offset?: number;
+    patient_id?: number;
+  }) => request<CasePage>(`/api/cases?${queryString(params)}`),
   getCase: (id: number) => request<Case>(`/api/cases/${id}`),
   caseImage: async (id: number) => (await send(`/api/cases/${id}/image`)).blob(),
   removeCase: (id: number) => request<void>(`/api/cases/${id}`, { method: "DELETE" }),

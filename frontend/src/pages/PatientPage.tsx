@@ -4,6 +4,7 @@ import { api, ApiError, type CasePage, type Patient } from "../api";
 import { hasKey, useI18n } from "../i18n";
 import CaseList from "../components/CaseList";
 import { UploadIcon } from "../components/Icons";
+import { SkeletonPage } from "../components/Skeleton";
 
 /** One linked patient: their details, the link, and the examinations filed for them. */
 export default function PatientPage() {
@@ -37,7 +38,7 @@ export default function PatientPage() {
       </div>
     );
   }
-  if (!patient) return <div className="center muted">{t("common.loading")}</div>;
+  if (!patient) return <SkeletonPage />;
 
   const sexKey = `patients.${patient.sex}`;
   return (

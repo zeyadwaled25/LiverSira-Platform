@@ -18,7 +18,7 @@ from liversira_api.main import create_app  # noqa: E402
 from liversira_api.models import CareLink, ConsentRecord, ImmutableRecordError  # noqa: E402
 
 PATIENT = {"display_name": "Synthetic Patient A", "birth_year": 1970, "sex": "female", "synthetic": True}
-VERSION = "v1-draft"
+from liversira_api.policies.patients import CONSENT_VERSION as VERSION  # noqa: E402
 
 
 def verified_doctor(app, admin, email="doc@example.com"):

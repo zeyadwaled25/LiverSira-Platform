@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, type Consents, type Examination, type MyCareLink, type MyPatient } from "../api";
 import { VerifiedIcon } from "../components/Icons";
 import { hasKey, useI18n } from "../i18n";
+import { SkeletonRows } from "../components/Skeleton";
 
 /** The patient's own care links and consent (audit Slice 5; Phase 2, synthetic data only). */
 export default function CarePage() {
@@ -122,6 +123,7 @@ export default function CarePage() {
       )}
       <section className="card about-card">
         <h2>{t("care.examinations")}</h2>
+        {!exams && !error && <SkeletonRows rows={2} compact />}
         {exams && exams.length === 0 && <p className="muted">{t("care.noExaminations")}</p>}
         <ul className="stack">
           {exams?.map((exam) => (

@@ -19,7 +19,7 @@ did not build, and the default the code uses for each open decision. Updated wit
 | 2 Research-demo data protection | Done | `storage/`, `retention.py`, export and account deletion, migration `0003` |
 | 3 Roles, account status, policies, audit trail | Done | `policies/`, `identity/`, `audit.py`, `ratelimit.py`, migration `0004` |
 | 4 Doctor profile and verification | Done (synthetic verification only) | `identity/doctor.py`, `routers/verification.py`, migration `0005` |
-| 5 Patients, consent, CareLink | Built behind `LIVERSIRA_PHASE2_REGISTRY` (on by default since the December update), test data only | `identity/patients.py`, `policies/patients.py`, `routers/care.py`, migration `0006` |
+| 5 Patients, consent, CareLink | Built behind `LIVERSIRA_PHASE2_REGISTRY` (on in development and on the demo Space, off in other production deploys), test data only | `identity/patients.py`, `policies/patients.py`, `routers/care.py`, migration `0006` |
 | 6 Review, decisions, patient reports | Review: on for research cases. Patient reports: behind the Phase 2 flag | `policies/review.py`, `routers/review.py`, migration `0007` |
 | 7 Coordinator workflow | **Not built**: waits for D-06 | — |
 | 8 Eligibility, registry, encounters, labs | **Not built**: waits for D-10 (physician-approved criteria) | — |
@@ -57,6 +57,7 @@ always `false` in this code, so no screen can appear for them by accident.
 | D-06 coordinator | Role exists, no permissions, not registrable | `policies/__init__.py` |
 | D-07 re-verification on credential change | On | `LIVERSIRA_REVERIFY_ON_CREDENTIAL_CHANGE` |
 | D-08 revocation and history | Access stops at once (link or consent); records are kept; patient cases are not deleted by the demo retention nor by their doctor | `policies/patients.py`, `policies/cases.py` |
+| Shared patient history (2026-12-12) | Every verified doctor the patient links to, with consent v2 (which says so), reads the patient's whole history, whoever filed each case; the read is audited (`case.view_shared`). The case stays the filing doctor's: only they review, decide, write the patient report or delete. A consent given on v1 does not share the history until the patient accepts again on v2. Pending approval with the consent text (D-04/N-05) | `policies/cases.py` (`can_view_case`), `policies/patients.py` (`shares_history`) |
 | D-09 report correction | Append-only revisions; a correction needs a reason and is published again | `routers/review.py` |
 | D-10 surveillance and eligibility criteria | None (not built) | — |
 | D-11 AI with real patients | Off: every model is `RESEARCH_ONLY`, Phase 2 is synthetic-only | — |

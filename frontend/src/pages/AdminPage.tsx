@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, type Account, type AuditEvent, type QueueItem } from "../api";
 import { useI18n } from "../i18n";
+import { SkeletonRows } from "../components/Skeleton";
 
 type Tab = "verifications" | "accounts" | "audit";
 
@@ -74,7 +75,7 @@ function Verifications() {
       .catch(() => setItems([]));
   }, []);
   useEffect(load, [load]);
-  if (!items) return <p className="muted">{t("common.loading")}</p>;
+  if (!items) return <SkeletonRows rows={3} compact />;
   return (
     <section className="card about-card">
       {error && (
@@ -133,7 +134,12 @@ function Accounts() {
   useEffect(load, [load]);
   return (
     <section className="card about-card">
-      <input placeholder={t("admin.search")} aria-label={t("admin.search")} value={q} onChange={(e) => setQ(e.target.value)} />
+      <input
+        placeholder={t("admin.search")}
+        aria-label={t("admin.search")}
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+      />
       {error && (
         <div className="banner flag" role="alert">
           {error}
@@ -164,7 +170,11 @@ function Accounts() {
                   <button
                     className="btn small"
                     onClick={() =>
-                      act(a.id, (r) => api.setAccountStatus(a.id, a.account_status === "ACTIVE" ? "SUSPENDED" : "ACTIVE", r), load)
+                      act(
+                        a.id,
+                        (r) => api.setAccountStatus(a.id, a.account_status === "ACTIVE" ? "SUSPENDED" : "ACTIVE", r),
+                        load,
+                      )
                     }
                   >
                     {a.account_status === "ACTIVE" ? t("admin.suspend") : t("admin.reactivate")}

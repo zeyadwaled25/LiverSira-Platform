@@ -114,6 +114,21 @@ def care_access_for(db: Session, actor, case) -> bool:
     return patient is not None and has_care_access(actor, patient, link)
 
 
+def view_access_for(db: Session, actor, case) -> tuple[bool, bool]:
+    """(care access to the case's patient, the patient shares their whole history) for ``actor``."""
+    from liversira_api.policies.patients import shares_history
+
+    access = care_access_for(db, actor, case)
+    return access, access and shares_history(db.get(PatientProfile, case.patient_id))
+
+
+def history_patient_ids(db: Session, actor) -> list[int]:
+    """The patients whose whole history ``actor`` may read: open now, and consent v2 or later."""
+    from liversira_api.policies.patients import shares_history
+
+    return [pid for pid in accessible_patient_ids(db, actor) if shares_history(db.get(PatientProfile, pid))]
+
+
 def accessible_patient_ids(db: Session, actor) -> list[int]:
     """The patients ``actor`` (a doctor) may open now."""
     from liversira_api.policies.patients import has_care_access

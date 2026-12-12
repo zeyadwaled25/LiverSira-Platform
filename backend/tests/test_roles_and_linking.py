@@ -210,24 +210,71 @@ def test_revoking_stops_access_to_the_patient_and_their_cases_at_once():
     assert r.status_code == 404  # no new case for them either
 
 
-def test_cases_never_move_to_another_doctor_of_the_same_patient():
+def test_every_linked_doctor_reads_the_patients_whole_history_but_only_the_filer_changes_a_case():
+    """Decision of 2026-12-12: a patient's history follows the patient to each doctor they link to, with
+    consent (v2). The case stays the filing doctor's: the others read it, they do not review or delete it."""
     app, admin, doctor = setup()
     other = verified_doctor(app, admin, "other@example.com")
-    patient, patient_id, _ = _linked_by_email(app, doctor)
-    link_id = patient.get("/api/me/care-links").json()[0]["id"]
+    patient, patient_id, link_id = _linked_by_email(app, doctor)
+    case = doctor.post("/api/cases", files={"image": ("a.png", _scan(), "image/png")},
+                       data={"patient_id": str(patient_id)}).json()
+    assert case["doctor_name"] and case["doctor_user_id"]
+    # Before the patient accepts the second doctor: nothing.
+    other.post("/api/patients/link", json={"email": "pat@example.com"})
+    assert other.get(f"/api/cases/{case['id']}").status_code == 404
+    second = [link for link in patient.get("/api/me/care-links").json() if link["id"] != link_id][0]
+    patient.post(f"/api/me/care-links/{second['id']}/accept", json={"consent": True, "consent_version": VERSION})
+
+    # Accepted: the whole history, read only.
+    shown = other.get(f"/api/cases/{case['id']}")
+    assert shown.status_code == 200 and shown.json()["doctor_user_id"] == case["doctor_user_id"]
+    assert other.get(f"/api/cases/{case['id']}/image").status_code == 200
+    assert other.get(f"/api/cases/{case['id']}/review").status_code == 200
+    history = other.get(f"/api/cases?patient_id={patient_id}").json()
+    assert [c["id"] for c in history["items"]] == [case["id"]]
+    assert other.get("/api/cases").json()["total"] == 0  # not in their own History or counts
+    assert other.get("/api/dashboard").json()["cases_total"] == 0
+    review = {"acknowledged_flags": [], "interpretation": "Synthetic", "next_action": "follow_up"}
+    assert other.post(f"/api/cases/{case['id']}/reviews", json=review).status_code == 404
+    assert other.delete(f"/api/cases/{case['id']}").status_code == 404
+    assert ("case.view_shared", "success") in actions(other)
+
+    # A case the second doctor files is visible to the first one the same way.
+    mine = other.post("/api/cases", files={"image": ("b.png", _scan(), "image/png")},
+                      data={"patient_id": str(patient_id)}).json()
+    assert doctor.get(f"/api/cases/{mine['id']}").status_code == 200
+
+    # The patient revokes the second doctor: the history closes to them at once; the case stays the first doctor's.
+    assert patient.post(f"/api/me/care-links/{second['id']}/revoke", json={}).status_code == 200
+    assert other.get(f"/api/cases/{case['id']}").status_code == 404
+    assert other.get(f"/api/cases?patient_id={patient_id}").json()["total"] == 0
+    assert doctor.get(f"/api/cases/{case['id']}").status_code == 200
+
+
+def test_a_consent_given_on_the_old_text_does_not_share_the_history_until_given_again():
+    from liversira_api.models import ConsentRecord, PatientProfile
+
+    app, admin, doctor = setup()
+    other = verified_doctor(app, admin, "other@example.com")
+    patient, patient_id, link_id = _linked_by_email(app, doctor)
     case = doctor.post("/api/cases", files={"image": ("a.png", _scan(), "image/png")},
                        data={"patient_id": str(patient_id)}).json()
     other.post("/api/patients/link", json={"email": "pat@example.com"})
     second = [link for link in patient.get("/api/me/care-links").json() if link["id"] != link_id][0]
-    patient.post(f"/api/me/care-links/{second['id']}/accept", json={"consent": True, "consent_version": VERSION})
-    assert other.get(f"/api/patients/{patient_id}").json()["access"] is True
-    # Linked to the same patient, the second doctor still sees none of the first doctor's cases.
-    assert other.get(f"/api/cases/{case['id']}").status_code == 404
-    assert other.get(f"/api/cases?patient_id={patient_id}").json()["total"] == 0
-    assert other.get(f"/api/cases/{case['id']}/review").status_code == 404
-    # Ending the first doctor's care does not hand the case over either.
-    doctor.post(f"/api/care-links/{link_id}/end", json={})
-    assert other.get(f"/api/cases/{case['id']}").status_code == 404
+    # The patient's newest consent is on v1, which did not mention other doctors.
+    with app.state.database.sessions() as db:
+        profile = db.get(PatientProfile, patient_id)
+        db.add(ConsentRecord(patient=profile, purpose="care_link_access", version="v1-draft", status="GRANTED",
+                             method="portal", recorded_by_user_id=profile.user_id))
+        db.commit()
+    with app.state.database.sessions() as db:
+        from liversira_api.policies.patients import shares_history
+
+        assert not shares_history(db.get(PatientProfile, patient_id))
+    # Accepting asks the current text again, and records it: the history is then shared.
+    r = patient.post(f"/api/me/care-links/{second['id']}/accept", json={"consent": True, "consent_version": VERSION})
+    assert r.status_code == 200, r.text
+    assert other.get(f"/api/cases/{case['id']}").status_code == 200
 
 
 def test_a_doctor_cannot_verify_themselves_and_credential_changes_go_back_to_review():

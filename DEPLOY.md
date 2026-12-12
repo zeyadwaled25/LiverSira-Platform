@@ -141,9 +141,10 @@ stored without metadata, and the Space should set **`LIVERSIRA_DEMO_RETENTION_DA
 `LIVERSIRA_REGISTRATION_OPEN=false` (decision N-03).
 
 The patient features (patients, doctor-patient links, consent, patient reports) are **off in
-production** by default. For the graduation demo, add the Space variable
-**`LIVERSIRA_PHASE2_REGISTRY=true`** (test patients only); leave it unset anywhere else until the
-approvals listed in `docs/architecture/IMPLEMENTATION_STATUS.md` are in.
+production** by default. The Hugging Face Space is the graduation demo (test patients only), so its
+`app.py` turns them on; set the Space variable **`LIVERSIRA_PHASE2_REGISTRY=false`** to turn them
+off there. Leave them off anywhere else until the approvals listed in
+`docs/architecture/IMPLEMENTATION_STATUS.md` are in.
 
 ### Changing the schema
 

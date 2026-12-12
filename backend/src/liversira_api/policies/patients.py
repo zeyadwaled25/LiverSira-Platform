@@ -13,7 +13,9 @@ from liversira_api.policies import PATIENT, Actor
 # the version is recorded with every row so a new text means a new version, never an edit.
 CARE_LINK_ACCESS = "care_link_access"
 CONSENT_PURPOSES = (CARE_LINK_ACCESS,)
-CONSENT_VERSION = "v1-draft"
+# v2 (2026-12-12): the text says that every doctor the patient links to sees their whole history on
+# LiverSira, including examinations other linked doctors added.
+CONSENT_VERSION = "v2-draft"
 GRANTED, WITHDRAWN = "GRANTED", "WITHDRAWN"
 
 INVITED, LINK_ACTIVE, DECLINED, CANCELLED, EXPIRED, ENDED, LINK_REVOKED = (
@@ -25,6 +27,28 @@ def current_consent(patient, purpose: str = CARE_LINK_ACCESS) -> str | None:
     """The newest consent row for ``purpose`` decides (rows are append-only)."""
     rows = [c for c in patient.consents if c.purpose == purpose]
     return max(rows, key=lambda c: c.id).status if rows else None
+
+
+# Consent texts that did not yet say other linked doctors see the whole history.
+HISTORY_NOT_COVERED = ("v1-draft",)
+
+
+def _newest(patient, purpose: str = CARE_LINK_ACCESS):
+    rows = [c for c in patient.consents if c.purpose == purpose]
+    return max(rows, key=lambda c: c.id) if rows else None
+
+
+def consent_is_current(patient) -> bool:
+    """The newest consent is GRANTED on the current text (an older grant is asked again on accept)."""
+    row = _newest(patient)
+    return row is not None and row.status == GRANTED and row.version == CONSENT_VERSION
+
+
+def shares_history(patient) -> bool:
+    """The patient agreed that every doctor they link to sees their whole history, not only the cases
+    that doctor filed (consent v2 and later)."""
+    row = _newest(patient)
+    return row is not None and row.status == GRANTED and row.version not in HISTORY_NOT_COVERED
 
 
 def can_invite_patient(actor: Actor) -> bool:

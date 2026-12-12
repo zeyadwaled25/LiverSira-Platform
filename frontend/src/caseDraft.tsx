@@ -1,6 +1,8 @@
 // The New case form, kept above the routes so its inputs survive a trip to Case review and back
-// ("Try again", "Upload another image", "Add a report").
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+// ("Try again", "Upload another image", "Add a report"). It is emptied once a case is saved and when
+// the user signs out; it is never written to storage.
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useAuth } from "./auth";
 
 export interface CaseDraft {
   file: File | null;
@@ -44,6 +46,15 @@ export function CaseDraftProvider({ children }: { children: ReactNode }) {
     swapPreview(null);
     setDraft(EMPTY);
   }, [swapPreview]);
+
+  // A draft belongs to whoever is signed in: signing out, or in as someone else, drops it.
+  const { user } = useAuth();
+  const owner = user?.id ?? null;
+  const lastOwner = useRef(owner);
+  useEffect(() => {
+    if (lastOwner.current !== owner) clear();
+    lastOwner.current = owner;
+  }, [owner, clear]);
 
   const value = useMemo(
     () => ({ draft, setFile, setReport, setSameExam, clear }),

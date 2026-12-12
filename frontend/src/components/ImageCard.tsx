@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { Skeleton } from "./Skeleton";
 import type { CaseImage } from "../api";
 import { useI18n } from "../i18n";
 import { InfoNote } from "./FlagBox";
@@ -8,7 +9,7 @@ import ZoomableImage from "./ZoomableImage";
 interface Props {
   image: CaseImage;
   src: string | null;
-  onAnotherImage: () => void;
+  onAnotherImage?: () => void;
 }
 
 /** The image result comes first, then the image itself (zoomable), then the model details. */
@@ -26,7 +27,7 @@ export default function ImageCard({ image, src, onAnotherImage }: Props) {
           {ok ? t("image.classified", { label: imageLabel(t, image.label) }) : t("image.rejected")}
         </p>
         {ok && <InfoNote>{t("image.assumes")}</InfoNote>}
-        {!ok && (
+        {!ok && onAnotherImage && (
           <button type="button" className="btn" onClick={onAnotherImage}>
             {t("image.another")}
           </button>
@@ -36,8 +37,9 @@ export default function ImageCard({ image, src, onAnotherImage }: Props) {
         {src ? (
           <ZoomableImage src={src} alt={t("image.alt")} />
         ) : (
-          <div className="scan-frame">
-            <span className="scan-loading">{t("image.loading")}</span>
+          <div className="scan-frame" role="status" aria-busy="true">
+            <Skeleton />
+            <span className="sr-only">{t("image.loading")}</span>
           </div>
         )}
         <figcaption>

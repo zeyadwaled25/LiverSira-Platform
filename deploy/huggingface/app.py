@@ -55,6 +55,10 @@ def main() -> None:
     bundle = fetch_bundle()
     sys.path[:0] = [str(bundle / "backend" / "src"), str(bundle / "ml" / "src")]
     os.environ.setdefault("LIVERSIRA_ENV", "production")
+    # This Space is the graduation demo (test patients only), so it runs the patient features: the
+    # full doctor-patient flow. A Space variable LIVERSIRA_PHASE2_REGISTRY=false turns them off. Any
+    # other production deploy keeps them off unless it sets the variable itself.
+    os.environ.setdefault("LIVERSIRA_PHASE2_REGISTRY", "true")
     os.environ["LIVERSIRA_ML_ROOT"] = str(bundle / "ml")
     os.environ["LIVERSIRA_STATIC_DIR"] = str(bundle / "web")
     if not os.environ.get("LIVERSIRA_DATABASE_URL"):

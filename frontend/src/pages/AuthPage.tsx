@@ -70,8 +70,7 @@ export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
 
   return (
     <div className="auth-page">
-      <Disclaimer />
-      <div className="auth">
+      <main className="auth">
         <div className="auth-side">
           <div className="brand">
             <Logo size={36} />
@@ -164,7 +163,8 @@ export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
             </p>
           )}
         </form>
-      </div>
+      </main>
+      <Disclaimer />
     </div>
   );
 }

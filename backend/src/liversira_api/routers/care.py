@@ -22,7 +22,7 @@ from liversira_api.models import CareLink, PatientProfile, User
 from liversira_api.policies import ACTIVE, DOCTOR, PATIENT, forbidden, not_found, require
 from liversira_api.policies.patients import (
     CARE_LINK_ACCESS, CONSENT_PURPOSES, CONSENT_VERSION, GRANTED, LINK_ACTIVE, can_invite_patient,
-    current_consent, has_care_access, is_own_patient_record)
+    consent_is_current, current_consent, has_care_access, is_own_patient_record)
 from liversira_api.schemas import RegisterRequest, TokenOut
 from liversira_api.security import hash_password
 
@@ -402,7 +402,7 @@ def accept_invitation(body: AcceptIn, actor: ActorDep, request: Request, db: DbD
     link = _invitation(db, request, body.token, "accept")
     require(link.patient_id == patient.id, not_found("This invitation is not valid. Ask your doctor for a new one."))
     transition(link, "accept", actor.user_id)
-    if current_consent(patient) != GRANTED:
+    if not consent_is_current(patient):
         record_consent(db, patient, CARE_LINK_ACCESS, GRANTED, "portal", actor.user_id)
     audit.record(db, "care_invitation.accept", actor=actor, target_type="care_link", target_id=link.id,
                  request=request, details={"patient_id": patient.id, "consent_version": CONSENT_VERSION})
@@ -468,7 +468,7 @@ def accept_link(link_id: int, body: AnswerLinkIn, actor: ActorDep, request: Requ
     _consent_given(body)
     patient, link = _my_invited_link(db, actor, link_id)
     link = _move(db, actor, request, link, "accept")
-    if current_consent(patient) != GRANTED:
+    if not consent_is_current(patient):
         record_consent(db, patient, CARE_LINK_ACCESS, GRANTED, "portal", actor.user_id)
         audit.record(db, "consent.grant", actor=actor, target_type="patient", target_id=patient.id, request=request,
                      details={"purpose": CARE_LINK_ACCESS, "version": CONSENT_VERSION})
@@ -507,7 +507,8 @@ def change_consent(body: ConsentIn, actor: ActorDep, request: Request, db: DbDep
     patient = my_patient(db, actor)
     if body.version != CONSENT_VERSION:
         raise HTTPException(status.HTTP_409_CONFLICT, f"The current consent text is version {CONSENT_VERSION}")
-    if current_consent(patient, body.purpose) == body.status:
+    if current_consent(patient, body.purpose) == body.status and (body.status != GRANTED
+                                                                     or consent_is_current(patient)):
         raise HTTPException(status.HTTP_409_CONFLICT, f"The consent is already {body.status}")
     record_consent(db, patient, body.purpose, body.status, "portal", actor.user_id)
     audit.record(db, "consent." + ("grant" if body.status == GRANTED else "withdraw"), actor=actor,

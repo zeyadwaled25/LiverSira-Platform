@@ -180,18 +180,24 @@ div.center {
   padding-inline-start: 1rem;
   border-inline-start: 1px solid var(--border);
 }
-.disclaimer {
+.app-foot {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.55rem 1.5rem;
-  font-size: 14px;
-  background: var(--disclaimer-bg);
-  color: var(--disclaimer-text);
-  border-bottom: 1px solid var(--flag-border);
+  justify-content: center;
+  gap: 0.45rem;
+  margin-top: auto;
+  padding: 0.9rem 1.5rem;
+  font-size: 13px;
+  color: var(--text-2);
+  border-top: 1px solid var(--border);
+  text-align: center;
 }
-.disclaimer svg {
+.app-foot svg {
   flex: none;
+}
+.app-foot strong {
+  font-weight: 600;
+  color: var(--text);
 }
 .content {
   width: 100%;
@@ -873,9 +879,9 @@ form label {
   .hide-sm {
     display: none;
   }
-  .disclaimer {
-    padding: 0.5rem 1rem;
-    font-size: 13px;
+  .app-foot {
+    padding: 0.75rem 1rem;
+    font-size: 12px;
   }
   .content {
     padding: 1.25rem 1rem 2rem;
@@ -1705,4 +1711,117 @@ a.stat:hover {
   margin-top: 1rem;
   padding-top: 1rem;
   border-top: 1px solid var(--border);
+}
+
+/* Loading placeholders (skeletons): the shape of what is coming, without a spinner. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.skeleton {
+  display: inline-block;
+  max-width: 100%;
+  height: 1rem;
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    var(--skeleton-a, #e9edf2) 25%,
+    var(--skeleton-b, #f5f7fa) 50%,
+    var(--skeleton-a, #e9edf2) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+.skeleton.block {
+  display: block;
+  border-radius: 10px;
+}
+.skeleton.pill {
+  border-radius: 999px;
+}
+.skeleton-item {
+  pointer-events: none;
+}
+.skeleton-item .history-main,
+.skeleton-item .history-result {
+  gap: 0.45rem;
+}
+.skeleton-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.skeleton-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-bottom: 1.5rem;
+}
+.skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1rem;
+}
+.stat .skeleton {
+  width: 2.5rem;
+  height: 1.9rem;
+}
+.scan-frame {
+  position: relative;
+}
+.scan-frame .skeleton {
+  --skeleton-a: #111;
+  --skeleton-b: #262626;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+[aria-busy="true"].refreshing {
+  opacity: 0.55;
+  transition: opacity 0.15s;
+}
+@keyframes skeleton-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}
+
+/* Skip link: first stop for keyboard users, visible only when focused. */
+.skip-link {
+  position: absolute;
+  inset-inline-start: 1rem;
+  top: -100px;
+  z-index: 100;
+  padding: 0.6rem 1rem;
+  border-radius: 8px;
+  background: var(--action-dark);
+  color: #fff;
+  font-weight: 600;
+}
+.skip-link:focus {
+  top: 0.75rem;
+}
+
+.stat-sub {
+  display: block;
+  margin-top: 0.35rem;
+  font-size: 12.5px;
+  color: var(--action-dark);
 }

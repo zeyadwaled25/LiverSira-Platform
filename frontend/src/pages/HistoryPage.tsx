@@ -2,11 +2,30 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, ApiError, type CasePage, type CaseSummary } from "../api";
 import { useI18n, type Key } from "../i18n";
-import { FlagIcon } from "../components/Icons";
+import { CaseRow } from "../components/CaseList";
+import { SkeletonRows } from "../components/Skeleton";
 import { imageLabel } from "../components/text";
 
 const PAGE = 10;
-type Filter = "" | "flagged" | "clear";
+// The dashboard's tiles open History with the matching filter (?filter=review, ...).
+const FILTERS = ["", "review", "reviewed", "flagged", "clear", "week"] as const;
+type Filter = (typeof FILTERS)[number];
+const FILTER_LABEL: Record<Filter, Key> = {
+  "": "history.all",
+  review: "history.toReview",
+  reviewed: "history.reviewed",
+  flagged: "history.flagged",
+  clear: "history.clear",
+  week: "history.week",
+};
+
+function query(filter: Filter) {
+  if (filter === "flagged" || filter === "clear") return { flagged: filter === "flagged" };
+  if (filter === "review") return { review: "pending" as const };
+  if (filter === "reviewed") return { review: "done" as const };
+  if (filter === "week") return { days: 7 };
+  return {};
+}
 type T = (key: Key, vars?: Record<string, string | number>) => string;
 
 export function imageText(t: T, c: CaseSummary) {
@@ -22,35 +41,46 @@ export function reportText(t: T, c: CaseSummary) {
 }
 
 export default function HistoryPage() {
-  const { t, dateTime } = useI18n();
-  const [params] = useSearchParams();
-  const [filter, setFilter] = useState<Filter>(() =>
-    params.get("filter") === "flagged" ? "flagged" : params.get("filter") === "clear" ? "clear" : "",
-  );
-  const [query, setQuery] = useState("");
+  const { t } = useI18n();
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("filter") ?? "";
+  const filter: Filter = (FILTERS as readonly string[]).includes(asked) ? (asked as Filter) : "";
+  const [text, setText] = useState("");
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
   const [page, setPage] = useState<CasePage | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      setSearch(query);
+      setSearch(text);
       setOffset(0);
     }, 300);
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [text]);
 
   useEffect(() => {
-    const flagged = filter === "" ? undefined : filter === "flagged";
+    let live = true;
+    setLoading(true);
     api
-      .cases({ flagged, q: search, limit: PAGE, offset })
+      .cases({ ...query(filter), q: search, limit: PAGE, offset })
       .then((p) => {
+        if (!live) return;
         setPage(p);
         setError(null);
       })
-      .catch((e) => setError(e instanceof ApiError ? e.message : t("history.loadError")));
+      .catch((e) => live && setError(e instanceof ApiError ? e.message : t("history.loadError")))
+      .finally(() => live && setLoading(false));
+    return () => {
+      live = false;
+    };
   }, [filter, search, offset, t]);
+
+  function chooseFilter(next: Filter) {
+    setOffset(0);
+    setParams(next ? { filter: next } : {}, { replace: true });
+  }
 
   return (
     <div className="page">
@@ -65,22 +95,22 @@ export default function HistoryPage() {
       </div>
       <div className="filters">
         <input
+          type="search"
           placeholder={t("history.search")}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
           aria-label={t("history.search")}
         />
         <select
           value={filter}
-          onChange={(e) => {
-            setFilter(e.target.value as Filter);
-            setOffset(0);
-          }}
+          onChange={(e) => chooseFilter(e.target.value as Filter)}
           aria-label={t("history.filter")}
         >
-          <option value="">{t("history.all")}</option>
-          <option value="flagged">{t("history.flagged")}</option>
-          <option value="clear">{t("history.clear")}</option>
+          {FILTERS.map((f) => (
+            <option key={f} value={f}>
+              {t(FILTER_LABEL[f])}
+            </option>
+          ))}
         </select>
       </div>
       {error && (
@@ -88,7 +118,8 @@ export default function HistoryPage() {
           {error}
         </div>
       )}
-      {page && page.items.length === 0 && (
+      {!page && !error && <SkeletonRows rows={5} />}
+      {page && page.items.length === 0 && !loading && (
         <section className="card empty">
           <p>{search || filter ? t("history.noMatch") : t("history.empty")}</p>
           <Link to="/new" className="btn primary">
@@ -98,32 +129,10 @@ export default function HistoryPage() {
       )}
       {page && page.items.length > 0 && (
         <>
-          <ul className="history">
+          <ul className={`history${loading ? " refreshing" : ""}`} aria-busy={loading}>
             {page.items.map((c) => (
               <li key={c.id}>
-                <Link to={`/cases/${c.id}`} className="card history-item">
-                  <span className="history-main">
-                    <strong>
-                      <bdi>{c.image_name}</bdi>
-                    </strong>
-                    <span className="muted small">{dateTime(c.created_at)}</span>
-                    {c.expires_at && (
-                      <span className="muted small">{t("history.expires", { date: dateTime(c.expires_at) })}</span>
-                    )}
-                  </span>
-                  <span className="history-result">
-                    <span>{imageText(t, c)}</span>
-                    <span className="muted small">{reportText(t, c)}</span>
-                  </span>
-                  {c.flag_count > 0 ? (
-                    <span className="tag flag">
-                      <FlagIcon size={14} />{" "}
-                      {c.flag_count === 1 ? t("history.oneFlag") : t("history.flags", { n: c.flag_count })}
-                    </span>
-                  ) : (
-                    <span className="tag">{t("history.noFlags")}</span>
-                  )}
-                </Link>
+                <CaseRow c={c} showExpiry />
               </li>
             ))}
           </ul>
@@ -131,7 +140,7 @@ export default function HistoryPage() {
             <button className="btn small" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>
               {t("history.previous")}
             </button>
-            <span className="muted small">
+            <span className="muted small" aria-live="polite">
               {t("history.range", { from: offset + 1, to: offset + page.items.length, total: page.total })}
             </span>
             <button
