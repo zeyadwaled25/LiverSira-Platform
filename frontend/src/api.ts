@@ -156,6 +156,9 @@ export interface Case {
   flags: CaseFlag[];
   notes: Partial<Record<CaseField, string>>;
   liver_confirmed?: boolean | null;
+  data_attestation?: string | null;
+  /** What the server removed from the report automatically (null on older cases). */
+  deidentification?: { version: string; removed: Record<string, number>; image_metadata_stripped: boolean } | null;
   visibility_state?: string;
   case_type?: string;
   review_state?: string;
@@ -193,6 +196,9 @@ export interface CaseSummary {
   flag_count: number;
   flag_fields: string[];
   expires_at?: string | null;
+  review_state?: string;
+  case_type?: string;
+  patient_id?: number | null;
 }
 
 export interface CasePage {
@@ -318,6 +324,35 @@ export interface InvitationPreview {
 
 export interface MyCareLink extends CareLink {
   doctor_name: string;
+  doctor_specialty?: string | null;
+  doctor_institution?: string | null;
+  doctor_verified?: boolean;
+}
+
+export interface MyPatient {
+  public_ref: string;
+  display_name: string;
+  birth_year: number | null;
+  sex: string | null;
+}
+
+export interface Dashboard {
+  cases_total: number;
+  cases_this_week: number;
+  cases_flagged: number;
+  cases_to_review: number;
+  patient_cases: number;
+  patients_linked: number;
+  requests_waiting: number;
+  verification_status: string;
+  recent: CaseSummary[];
+}
+
+/** Where each account type starts. */
+export function homeFor(role: Role | undefined): string {
+  if (role === "SYSTEM_ADMIN") return "/admin";
+  if (role === "PATIENT") return "/care";
+  return "/dashboard";
 }
 
 export interface Consents {
@@ -376,6 +411,10 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** A machine-readable reason some answers carry (for example "wrong_role"). */
+    public code?: string,
+    /** The account type the server named, with code "wrong_role". */
+    public role?: Role,
   ) {
     super(message);
   }
@@ -425,7 +464,9 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     if (response.status === 401 && token) onUnauthorized();
-    throw new ApiError(response.status, errorMessage(response.status, body));
+    const detail = (body as { detail?: { code?: string; role?: Role } } | null)?.detail;
+    const extra = detail && typeof detail === "object" && !Array.isArray(detail) ? detail : {};
+    throw new ApiError(response.status, errorMessage(response.status, body), extra.code, extra.role);
   }
   return response;
 }
@@ -443,16 +484,18 @@ function queryString(params: Record<string, string | number | boolean | undefine
 }
 
 export const api = {
-  register: (email: string, full_name: string, password: string) =>
+  register: (email: string, full_name: string, password: string, role: "DOCTOR" | "PATIENT" = "DOCTOR") =>
     request<TokenResponse>("/api/auth/register", {
       method: "POST",
-      body: JSON.stringify({ email, full_name, password }),
+      body: JSON.stringify({ email, full_name, password, role }),
     }),
-  login: (email: string, password: string) =>
+  /** With a role, the server refuses an account of another type (403, code "wrong_role"). */
+  login: (email: string, password: string, role?: Role) =>
     request<TokenResponse>("/api/auth/login", {
       method: "POST",
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify(role ? { email, password, role } : { email, password }),
     }),
+  dashboard: () => request<Dashboard>("/api/dashboard"),
   me: () => request<User>("/api/auth/me"),
   logout: () => request<void>("/api/auth/logout", { method: "POST" }),
   models: () => request<ModelInfo[]>("/api/models"),
@@ -464,26 +507,16 @@ export const api = {
       body: form,
     });
   },
-  createCase: (
-    image: File,
-    reportText: string,
-    sameExam: boolean,
-    liverConfirmed = true,
-    deidentified = true,
-    patientId: number | null = null,
-  ) => {
+  /** The organ check and the de-identification are automatic on the server: nothing to tick. */
+  createCase: (image: File, reportText: string, sameExam: boolean, patientId: number | null = null) => {
     const form = new FormData();
     form.append("image", image);
     if (reportText.trim()) form.append("report_text", reportText);
     form.append("same_exam", String(sameExam && reportText.trim().length > 0));
-    // The server refuses a case without it (no model checks the organ); the button needs the tick.
-    form.append("liver_confirmed", String(liverConfirmed));
-    // MVP-1: synthetic or de-identified data only; the server records this and refuses a case without it.
-    form.append("deidentified_confirmed", String(deidentified));
     if (patientId !== null) form.append("patient_id", String(patientId));
     return request<Case>("/api/cases", { method: "POST", body: form });
   },
-  cases: (params: { flagged?: boolean; q?: string; limit?: number; offset?: number }) =>
+  cases: (params: { flagged?: boolean; q?: string; limit?: number; offset?: number; patient_id?: number }) =>
     request<CasePage>(`/api/cases?${queryString(params)}`),
   getCase: (id: number) => request<Case>(`/api/cases/${id}`),
   caseImage: async (id: number) => (await send(`/api/cases/${id}/image`)).blob(),
@@ -521,6 +554,9 @@ export const api = {
     request<Invitation>(`/api/patients/${patientId}/invitation`, {
       method: "POST",
     }),
+  linkPatient: (email: string) =>
+    request<Patient>("/api/patients/link", { method: "POST", body: JSON.stringify({ email }) }),
+  patient: (id: number) => request<Patient>(`/api/patients/${id}`),
   cancelInvitation: (linkId: number) => request<CareLink>(`/api/care-links/${linkId}/cancel`, { method: "POST" }),
   endCare: (linkId: number, reason: string) =>
     request<CareLink>(`/api/care-links/${linkId}/end`, {
@@ -560,6 +596,13 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ reason }),
     }),
+  myPatient: () => request<MyPatient>("/api/me/patient"),
+  acceptCareLink: (linkId: number, consent_version: string) =>
+    request<CareLink>(`/api/me/care-links/${linkId}/accept`, {
+      method: "POST",
+      body: JSON.stringify({ consent: true, consent_version }),
+    }),
+  declineCareLink: (linkId: number) => request<CareLink>(`/api/me/care-links/${linkId}/decline`, { method: "POST" }),
   myConsents: () => request<Consents>("/api/me/consents"),
   setConsent: (status: "GRANTED" | "WITHDRAWN", version: string) =>
     request<Consents>("/api/me/consents", {

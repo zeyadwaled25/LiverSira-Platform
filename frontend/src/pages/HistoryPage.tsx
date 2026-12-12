@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api, ApiError, type CasePage, type CaseSummary } from "../api";
 import { useI18n, type Key } from "../i18n";
 import { FlagIcon } from "../components/Icons";
@@ -9,13 +9,13 @@ const PAGE = 10;
 type Filter = "" | "flagged" | "clear";
 type T = (key: Key, vars?: Record<string, string | number>) => string;
 
-function imageText(t: T, c: CaseSummary) {
+export function imageText(t: T, c: CaseSummary) {
   return c.image_status === "ok"
     ? t("history.image", { label: imageLabel(t, c.image_label) })
     : t("history.imageRejected");
 }
 
-function reportText(t: T, c: CaseSummary) {
+export function reportText(t: T, c: CaseSummary) {
   if (c.report_status === null) return t("history.noReport");
   if (c.report_status === "unavailable") return t("history.reportUnavailable");
   return c.same_exam ? t("history.reportSame") : t("history.reportSeparate");
@@ -23,7 +23,10 @@ function reportText(t: T, c: CaseSummary) {
 
 export default function HistoryPage() {
   const { t, dateTime } = useI18n();
-  const [filter, setFilter] = useState<Filter>("");
+  const [params] = useSearchParams();
+  const [filter, setFilter] = useState<Filter>(() =>
+    params.get("filter") === "flagged" ? "flagged" : params.get("filter") === "clear" ? "clear" : "",
+  );
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
@@ -56,7 +59,7 @@ export default function HistoryPage() {
           <h1>{t("history.title")}</h1>
           <p className="lead">{t("history.lead")}</p>
         </div>
-        <Link to="/" className="btn primary">
+        <Link to="/new" className="btn primary">
           {t("nav.new")}
         </Link>
       </div>
@@ -88,7 +91,7 @@ export default function HistoryPage() {
       {page && page.items.length === 0 && (
         <section className="card empty">
           <p>{search || filter ? t("history.noMatch") : t("history.empty")}</p>
-          <Link to="/" className="btn primary">
+          <Link to="/new" className="btn primary">
             {t("history.start")}
           </Link>
         </section>

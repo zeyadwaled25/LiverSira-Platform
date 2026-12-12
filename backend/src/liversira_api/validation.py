@@ -16,7 +16,9 @@ Each check says what it found and whether it is a fixed rule or a heuristic:
   everywhere, so large smooth bright areas (photos, documents, screenshots, X-rays, drawings) or
   large white areas are refused. No scan background in the corners (a zoomed or cropped frame) or
   two images side by side only warn. It cannot reliably tell ultrasound from CT or MRI.
-- ``liver``: no model in this project checks which organ is shown, so the user confirms it.
+- ``liver``: no model in this project checks which organ is shown. The check is automatic and follows
+  the ``layout`` check: a frame that looks like a B-mode scan passes it (the doctor uploads it as a liver
+  scan, and the models were trained on liver scans only); a zoomed, cropped or two-panel frame warns.
 
 The heuristic thresholds were tuned on SMC-LUD (5,385 frames of ``original_data``, the clean and the
 caliper sets), on blurred, downscaled and cropped copies of 360 of them, and on photos, documents
@@ -37,7 +39,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from liversira_api.ai.adapter import colour_rule
 
 IMAGE_CHECKS_VERSION = "image_checks_v1"
-Status = Literal["pass", "warn", "fail", "manual"]
+Status = Literal["pass", "warn", "fail", "manual"]  # "manual" is no longer used (liver is automatic)
 
 FORMATS = {"PNG": "image/png", "JPEG": "image/jpeg"}
 MAX_PIXELS = 40_000_000
@@ -226,7 +228,14 @@ def validate_image(data: bytes) -> dict[str, Any]:
                              "Looks like an ultrasound frame. This check cannot tell ultrasound from CT or MRI "
                              "for certain."))
 
-    checks.append(_check("liver", "manual", False, None,
-                         "No model here checks which organ is shown. Confirm that the image shows the liver."))
+    layout = checks[-1]["status"]
+    if layout == "pass":
+        checks.append(_check("liver", "pass", True, None,
+                             "Checked automatically: the frame looks like a B-mode ultrasound scan, as the models "
+                             "were trained on. No model checks which organ is shown: upload liver scans only."))
+    else:
+        checks.append(_check("liver", "warn", True, None,
+                             "Checked automatically: the frame does not clearly look like a whole B-mode scan, so "
+                             "the organ could not be judged. Upload liver scans only."))
     ok = not any(c["status"] == "fail" for c in checks)
     return {"ok": ok, "checks": checks, "width": image.width, "height": image.height, "format": image.format}

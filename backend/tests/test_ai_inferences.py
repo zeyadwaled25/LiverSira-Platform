@@ -200,13 +200,18 @@ def test_record_completeness_rules():
 
 # ── the liver confirmation is checked by the server ───────────────
 
-def test_a_case_needs_the_liver_confirmation():
+def test_the_organ_check_is_automatic_and_a_refusal_is_kept():
     client = client_for()
     r = post_case(client, None, liver_confirmed=False)
     assert r.status_code == 422 and "liver" in r.json()["detail"]
-    r = client.post("/api/cases", files={"image": ("a.png", scan_bytes(), "image/png")})
-    assert r.status_code == 422
     assert client.get("/api/cases").json()["total"] == 0
+    # Nothing ticked: the automatic checks decide, and the record says so.
+    r = client.post("/api/cases", files={"image": ("a.png", scan_bytes(), "image/png")})
+    assert r.status_code == 201, r.text
+    case = r.json()
+    assert case["liver_confirmed"] is True and case["data_attestation"].startswith("auto_deidentified:")
+    record = client.get(f"/api/cases/{case['id']}/inferences").json()[0]
+    assert record["input_validation"]["liver_check"] == "automatic"
 
 
 # ── the legacy endpoints ────────────────────────────────────────────

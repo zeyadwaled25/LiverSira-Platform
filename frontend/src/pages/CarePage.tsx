@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { api, ApiError, type Consents, type Examination, type MyCareLink } from "../api";
+import { api, ApiError, type Consents, type Examination, type MyCareLink, type MyPatient } from "../api";
+import { VerifiedIcon } from "../components/Icons";
 import { hasKey, useI18n } from "../i18n";
 
 /** The patient's own care links and consent (audit Slice 5; Phase 2, synthetic data only). */
@@ -9,6 +10,7 @@ export default function CarePage() {
   const [consents, setConsents] = useState<Consents | null>(null);
   const [token, setToken] = useState("");
   const [exams, setExams] = useState<Examination[] | null>(null);
+  const [me, setMe] = useState<MyPatient | null>(null);
   const [open, setOpen] = useState<Examination | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -24,6 +26,12 @@ export default function CarePage() {
   }, [t]);
 
   useEffect(load, [load]);
+  useEffect(() => {
+    api
+      .myPatient()
+      .then(setMe)
+      .catch(() => setMe(null));
+  }, []);
 
   async function run(action: () => Promise<unknown>, done?: string) {
     setError(null);
@@ -46,6 +54,8 @@ export default function CarePage() {
   }
 
   const consent = consents?.current.care_link_access ?? null;
+  const requests = links?.filter((l) => l.status === "INVITED") ?? [];
+  const doctors = links?.filter((l) => l.status !== "INVITED") ?? null;
   return (
     <div className="page narrow">
       <h1>{t("care.title")}</h1>
@@ -55,6 +65,60 @@ export default function CarePage() {
         <div className="banner flag" role="alert">
           {error}
         </div>
+      )}
+      {me && (
+        <section className="card about-card patient-id">
+          <div>
+            <span className="muted small">{t("care.yourRef")}</span>
+            <strong className="ref" dir="ltr">
+              {me.public_ref}
+            </strong>
+          </div>
+          <p className="muted small">{t("care.yourRefText")}</p>
+        </section>
+      )}
+      {requests.length > 0 && (
+        <section className="card about-card requests" aria-labelledby="requests-title">
+          <h2 id="requests-title">{t("care.requests")}</h2>
+          <p className="muted small">{t("care.consentText")}</p>
+          <ul className="stack wide">
+            {requests.map((link) => (
+              <li key={link.id} className="request-row">
+                <span className="doctor">
+                  <strong>
+                    <bdi>{link.doctor_name}</bdi>
+                  </strong>
+                  {link.doctor_verified && (
+                    <span className="verified-chip small">
+                      <VerifiedIcon size={12} /> {t("verify.APPROVED")}
+                    </span>
+                  )}
+                  {(link.doctor_specialty || link.doctor_institution) && (
+                    <span className="muted small block">
+                      <bdi>{[link.doctor_specialty, link.doctor_institution].filter(Boolean).join(" · ")}</bdi>
+                    </span>
+                  )}
+                </span>
+                <span className="row">
+                  <button
+                    type="button"
+                    className="btn small primary"
+                    onClick={() => run(() => api.acceptCareLink(link.id, consents?.version ?? ""), t("care.accepted"))}
+                  >
+                    {t("care.acceptWithConsent")}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn small"
+                    onClick={() => run(() => api.declineCareLink(link.id), t("care.declined"))}
+                  >
+                    {t("care.decline")}
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       <section className="card about-card">
         <h2>{t("care.examinations")}</h2>
@@ -93,9 +157,9 @@ export default function CarePage() {
       </section>
       <section className="card about-card">
         <h2>{t("care.doctors")}</h2>
-        {links && links.length === 0 && <p className="muted">{t("care.none")}</p>}
+        {doctors && doctors.length === 0 && <p className="muted">{t("care.none")}</p>}
         <ul className="stack">
-          {links?.map((link) => {
+          {doctors?.map((link) => {
             const statusKey = `care.${link.status}`;
             return (
               <li key={link.id} className="row">

@@ -16,6 +16,17 @@ afterEach(() => {
 async function renderAs(user: User, path = "/") {
   tokenStore.set("token");
   vi.spyOn(api, "me").mockResolvedValue(user);
+  vi.spyOn(api, "dashboard").mockResolvedValue({
+    cases_total: 3,
+    cases_this_week: 2,
+    cases_flagged: 1,
+    cases_to_review: 2,
+    patient_cases: 0,
+    patients_linked: 0,
+    requests_waiting: 0,
+    verification_status: user.verification_status ?? "NOT_SUBMITTED",
+    recent: [],
+  });
   vi.spyOn(api, "models").mockResolvedValue([]);
   vi.spyOn(api, "verificationQueue").mockResolvedValue({ items: [], total: 0 });
   vi.spyOn(api, "doctorProfile").mockResolvedValue({
@@ -63,7 +74,7 @@ test("a doctor sees the verification screen, and asking for review needs the det
 test("a doctor is sent away from the admin screens", async () => {
   await renderAs({ ...base, role: "DOCTOR" }, "/admin");
   expect(screen.queryByRole("heading", { name: "Administration" })).not.toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: "New case" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: /Welcome, A/ })).toBeInTheDocument();
 });
 
 test("the account page signs out everywhere", async () => {
@@ -111,7 +122,7 @@ test("an unverified doctor is told to get verified before adding patients", asyn
   expect(screen.getByText(/needs an approved doctor verification/)).toBeInTheDocument();
 });
 
-test("a verified doctor adds a synthetic patient only after ticking the synthetic box", async () => {
+test("a verified doctor adds a test patient and gets an invitation link", async () => {
   vi.spyOn(api, "patients").mockResolvedValue([]);
   const add = vi.spyOn(api, "addPatient").mockResolvedValue({
     patient: {} as never,
@@ -124,8 +135,6 @@ test("a verified doctor adds a synthetic patient only after ticking the syntheti
   );
   fireEvent.change(screen.getByLabelText("Name or pseudonym"), { target: { value: "Patient A" } });
   const button = screen.getByRole("button", { name: "Add and create an invitation" });
-  expect(button).toBeDisabled();
-  fireEvent.click(screen.getByRole("checkbox"));
   await act(async () => {
     fireEvent.click(button);
   });
@@ -158,4 +167,87 @@ test("the invitation page needs the consent before creating the patient account"
   expect(screen.getByRole("button", { name: "Create my account and accept" })).toBeDisabled();
   fireEvent.click(screen.getByRole("checkbox"));
   expect(screen.getByRole("button", { name: "Create my account and accept" })).toBeEnabled();
+});
+
+test("a doctor starts on the dashboard and the account menu opens from their name", async () => {
+  await renderAs({ ...base, full_name: "Dana Salem", role: "DOCTOR", verification_status: "APPROVED" });
+  expect(await screen.findByRole("heading", { name: /Welcome, Dana/ })).toBeInTheDocument();
+  expect(screen.getByText("Waiting for your review").previousSibling).toHaveTextContent("2");
+  // Verified: no verification link anywhere, a verified mark instead.
+  expect(screen.queryByRole("link", { name: "Verification" })).not.toBeInTheDocument();
+  expect(screen.queryByText(/not verified yet/)).not.toBeInTheDocument();
+  const trigger = screen.getByRole("button", { name: "Account menu for Dana Salem" });
+  expect(trigger).toHaveTextContent("DS");
+  fireEvent.click(trigger);
+  expect(screen.getByRole("menu")).toBeInTheDocument();
+  expect(screen.getByRole("menuitem", { name: "Account details" })).toHaveAttribute("href", "/account");
+  expect(screen.queryByRole("menuitem", { name: "Get verified" })).not.toBeInTheDocument();
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+});
+
+test("an unverified doctor is nudged to verify, and the menu links to it", async () => {
+  await renderAs({ ...base, role: "DOCTOR", verification_status: "NOT_SUBMITTED" });
+  expect(screen.getByText(/not verified yet/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /Account menu/ }));
+  expect(screen.getByRole("menuitem", { name: "Get verified" })).toHaveAttribute("href", "/verification");
+});
+
+test("a verified doctor is sent from the verification page to their account details", async () => {
+  await renderAs({ ...base, role: "DOCTOR", verification_status: "APPROVED" }, "/verification");
+  expect(screen.queryByRole("heading", { name: "Doctor verification" })).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Account details" })).toBeInTheDocument();
+  expect(screen.getByText(/Your account is verified/)).toBeInTheDocument();
+});
+
+test("a patient answers a doctor's link request with consent", async () => {
+  const link = {
+    id: 9,
+    status: "INVITED" as const,
+    created_at: "2026-12-12T00:00:00Z",
+    invite_expires_at: "2026-12-19T00:00:00Z",
+    accepted_at: null,
+    ended_at: null,
+    end_reason: null,
+    doctor_name: "Dr Synthetic",
+    doctor_specialty: "Hepatology",
+    doctor_verified: true,
+  };
+  vi.spyOn(api, "myCareLinks").mockResolvedValue([link]);
+  vi.spyOn(api, "myConsents").mockResolvedValue({
+    current: { care_link_access: null },
+    history: [],
+    version: "v1-draft",
+  });
+  vi.spyOn(api, "myExaminations").mockResolvedValue([]);
+  vi.spyOn(api, "myPatient").mockResolvedValue({
+    public_ref: "P-AB12CD34",
+    display_name: "P",
+    birth_year: null,
+    sex: null,
+  });
+  const accept = vi.spyOn(api, "acceptCareLink").mockResolvedValue({} as never);
+  await renderAs({ ...base, role: "PATIENT", features: { phase2_registry: true } });
+  expect(screen.getByText("Requests from doctors")).toBeInTheDocument();
+  expect(screen.getByText("P-AB12CD34")).toBeInTheDocument();
+  expect(screen.getByText("No doctor is linked to your record.")).toBeInTheDocument();
+  await act(async () => {
+    fireEvent.click(screen.getAllByRole("button", { name: "Accept with consent" })[0]);
+  });
+  expect(accept).toHaveBeenCalledWith(9, "v1-draft");
+});
+
+test("a verified doctor links a patient account by e-mail", async () => {
+  vi.spyOn(api, "patients").mockResolvedValue([]);
+  const link = vi.spyOn(api, "linkPatient").mockResolvedValue({} as never);
+  await renderAs(
+    { ...base, role: "DOCTOR", features: { phase2_registry: true }, capabilities: ["patients:invite"] },
+    "/patients",
+  );
+  fireEvent.change(screen.getByLabelText("Patient's e-mail"), { target: { value: "pat@example.com" } });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Send link request" }));
+  });
+  expect(link).toHaveBeenCalledWith("pat@example.com");
+  expect(screen.getByText(/Request sent/)).toBeInTheDocument();
 });

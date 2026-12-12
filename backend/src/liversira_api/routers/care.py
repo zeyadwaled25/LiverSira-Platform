@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from sqlalchemy import func, select
 
 from liversira_api import audit
@@ -128,6 +128,29 @@ class InvitationPreview(BaseModel):
 
 class MyCareLinkOut(CareLinkOut):
     doctor_name: str
+    doctor_specialty: str | None = None
+    doctor_institution: str | None = None
+    doctor_verified: bool = False
+
+
+class LinkByEmailIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr
+
+
+class AnswerLinkIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    consent: bool = Field(..., description="Must be true: the patient agrees to this doctor's access")
+    consent_version: str = Field(..., description=f"The consent text version shown, currently {CONSENT_VERSION}")
+
+
+class MyPatientOut(BaseModel):
+    public_ref: str
+    display_name: str
+    birth_year: int | None = None
+    sex: str | None = None
 
 
 class ConsentOut(BaseModel):
@@ -273,6 +296,37 @@ def reinvite(patient_id: int, actor: ActorDep, request: Request, db: DbDep) -> I
                          invite_expires_at=aware(new.invite_expires_at))
 
 
+@router.post("/patients/link", response_model=PatientOut, status_code=status.HTTP_201_CREATED,
+             responses={404: {"description": "No patient account with this e-mail"},
+                        409: {"description": "Already linked or invited"}})
+def link_by_email(body: LinkByEmailIn, actor: ActorDep, request: Request, db: DbDep) -> PatientOut:
+    """A verified doctor asks to link to a patient who already has an account, by the patient's
+    e-mail. The link starts INVITED: the patient sees the request under My care and accepts it with
+    consent (``/api/me/care-links/{id}/accept``) or declines it. No access before that."""
+    _require_inviter(actor)
+    user = db.scalar(select(User).where(func.lower(User.email) == body.email.lower()))
+    patient = (db.scalar(select(PatientProfile).where(PatientProfile.user_id == user.id))
+               if user is not None and user.primary_role == PATIENT and user.account_status == ACTIVE else None)
+    if patient is None:
+        audit.record(db, "care_link.request", actor=actor, outcome=audit.DENIED, request=request,
+                     details={"reason": "no_patient_account"}, commit=True)
+        raise not_found("No patient account uses this e-mail. Send the patient an invitation link instead.")
+    link = doctor_link(db, actor.user_id, patient.id)
+    if link is not None:
+        expire_if_due(link)
+        if link.status in ("INVITED", LINK_ACTIVE):
+            db.commit()
+            raise HTTPException(status.HTTP_409_CONFLICT,
+                                "This patient is already linked to you" if link.status == LINK_ACTIVE
+                                else "A request to this patient is already waiting for their answer")
+    link, _token = invite(db, patient, actor.user_id)  # the token is not used: the patient answers in the app
+    db.flush()
+    audit.record(db, "care_link.request", actor=actor, target_type="care_link", target_id=link.id, request=request,
+                 details={"patient_id": patient.id})
+    db.commit()
+    return _patient_out(actor, patient, link)
+
+
 # ---- invitations (no sign-in: the token is the credential) ----------------------------------------
 
 def _limit(request: Request, db, route: str) -> None:
@@ -381,8 +435,48 @@ def my_care_links(actor: ActorDep, db: DbDep) -> list[MyCareLinkOut]:
     out = []
     for link in sorted(patient.care_links, key=lambda x: x.id, reverse=True):
         doctor = db.get(User, link.doctor_user_id)
-        out.append(MyCareLinkOut(**CareLinkOut.model_validate(link).model_dump(), doctor_name=doctor.full_name))
+        profile = doctor.doctor_profile
+        out.append(MyCareLinkOut(**CareLinkOut.model_validate(link).model_dump(), doctor_name=doctor.full_name,
+                                 doctor_specialty=profile.specialty if profile else None,
+                                 doctor_institution=profile.institution if profile else None,
+                                 doctor_verified=bool(profile and profile.verification_status == "APPROVED")))
     return out
+
+
+@router.get("/me/patient", response_model=MyPatientOut)
+def my_patient_record(actor: ActorDep, db: DbDep) -> MyPatientOut:
+    """The signed-in patient's own record: the reference a doctor sees, and the minimal fields."""
+    patient = my_patient(db, actor)
+    return MyPatientOut(public_ref=patient.public_ref, display_name=patient.display_name,
+                        birth_year=patient.birth_year, sex=patient.sex)
+
+
+def _my_invited_link(db, actor, link_id: int) -> tuple[PatientProfile, CareLink]:
+    patient = my_patient(db, actor)
+    link = db.get(CareLink, link_id)
+    require(link is not None and link.patient_id == patient.id, not_found("Care link not found"))
+    return patient, link
+
+
+@router.post("/me/care-links/{link_id}/accept", response_model=CareLinkOut)
+def accept_link(link_id: int, body: AnswerLinkIn, actor: ActorDep, request: Request, db: DbDep) -> CareLink:
+    """The patient accepts a doctor's request, with consent: the link becomes ACTIVE."""
+    _consent_given(body)
+    patient, link = _my_invited_link(db, actor, link_id)
+    link = _move(db, actor, request, link, "accept")
+    if current_consent(patient) != GRANTED:
+        record_consent(db, patient, CARE_LINK_ACCESS, GRANTED, "portal", actor.user_id)
+        audit.record(db, "consent.grant", actor=actor, target_type="patient", target_id=patient.id, request=request,
+                     details={"purpose": CARE_LINK_ACCESS, "version": CONSENT_VERSION})
+        db.commit()
+    return link
+
+
+@router.post("/me/care-links/{link_id}/decline", response_model=CareLinkOut)
+def decline_link(link_id: int, actor: ActorDep, request: Request, db: DbDep) -> CareLink:
+    """The patient declines a doctor's request: nothing is shared."""
+    _patient, link = _my_invited_link(db, actor, link_id)
+    return _move(db, actor, request, link, "decline")
 
 
 @router.post("/me/care-links/{link_id}/revoke", response_model=CareLinkOut)

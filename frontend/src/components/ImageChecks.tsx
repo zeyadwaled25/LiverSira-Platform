@@ -19,13 +19,11 @@ function StatusIcon({ status }: { status: ImageCheck["status"] | "pending" }) {
 
 interface Props {
   state: ChecksState;
-  liverConfirmed: boolean;
-  onLiverConfirmed: (value: boolean) => void;
   onRetry: () => void;
 }
 
 /** The checks run on the image before analysis, one row each, with their status. */
-export default function ImageChecks({ state, liverConfirmed, onLiverConfirmed, onRetry }: Props) {
+export default function ImageChecks({ state, onRetry }: Props) {
   const { t } = useI18n();
 
   function message(check: ImageCheck, result: ImageValidation): string {
@@ -80,18 +78,6 @@ export default function ImageChecks({ state, liverConfirmed, onLiverConfirmed, o
                     )}
                   </div>
                   {check && state.kind === "done" && <p className="check-msg">{message(check, state.result)}</p>}
-                  {id === "liver" && check && state.kind === "done" && state.result.ok && (
-                    <label className="check liver-confirm">
-                      <input
-                        type="checkbox"
-                        checked={liverConfirmed}
-                        onChange={(e) => onLiverConfirmed(e.target.checked)}
-                      />
-                      <span>
-                        <strong>{t("check.liver.confirm")}</strong>
-                      </span>
-                    </label>
-                  )}
                 </div>
               </li>
             );

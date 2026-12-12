@@ -52,8 +52,9 @@ class Settings:
     # Slice 4 (decision D-07): a changed licence or specialty sends an approved doctor back to review.
     reverify_on_credential_change: bool = True
     # Slices 5-6: patients, consent, CareLink and patient reports. Phase 2, PENDING_APPROVAL: synthetic
-    # data only. Off: those endpoints answer 404 and the web app hides them.
-    phase2_registry: bool = False
+    # data only. On by default so the demo shows doctor-patient linking; set it to false to answer 404
+    # on those endpoints and hide them in the web app.
+    phase2_registry: bool = True
 
     @property
     def production(self) -> bool:
@@ -95,7 +96,7 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         auth_rate_limit_per_minute=int(env.get("LIVERSIRA_AUTH_RATE_LIMIT_PER_MINUTE") or
                                        defaults.auth_rate_limit_per_minute),
         reverify_on_credential_change=_bool(env.get("LIVERSIRA_REVERIFY_ON_CREDENTIAL_CHANGE"), True),
-        phase2_registry=_bool(env.get("LIVERSIRA_PHASE2_REGISTRY"), False),
+        phase2_registry=_bool(env.get("LIVERSIRA_PHASE2_REGISTRY"), True),
     )
 
 

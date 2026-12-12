@@ -16,6 +16,7 @@ from liversira_api import audit
 
 from liversira_api.ai.adapter import ModelUnavailable, cv_record, nlp_record
 from liversira_api.cases import build_case
+from liversira_api.deidentify import DEIDENTIFY_VERSION, deidentify
 from liversira_api.deps import ActorDep, CorrelationDep, DbDep, ModelsDep, SettingsDep
 from liversira_api.inferences import add_inference
 from liversira_api.identity.patients import accessible_patient_ids, care_access_for, doctor_link
@@ -42,10 +43,9 @@ WRONG_FILE = "This file could not be used. Upload a JPG or PNG image."
 REPORT_FAILED = "The report reader failed on this report, so it was not analysed. Try again in a minute."
 DOCTORS_ONLY = "Only a doctor's account can analyse cases"
 IMAGE_UNAVAILABLE = "The image model is not available on this server. Try again later."
-ATTESTATION = "synthetic_or_deidentified:v1"
-ATTESTATION_REQUIRED = ("Confirm that the image and report are synthetic or de-identified, with no names, IDs or "
-                        "dates of a real patient (deidentified_confirmed=true).")
-LIVER_REQUIRED = "Confirm that the image shows the liver (liver_confirmed=true): no model here checks the organ."
+ATTESTATION = "synthetic_or_deidentified:v1"  # the uploader ticked it (API clients may still send it)
+AUTO_ATTESTATION = "auto_deidentified:" + DEIDENTIFY_VERSION  # identifiers removed automatically
+LIVER_REFUSED = "The image was marked as not showing the liver (liver_confirmed=false): it is not analysed."
 
 
 @router.post("/validate", responses={413: {"description": "File too large"}})
@@ -53,7 +53,7 @@ def validate(actor: ActorDep, settings: SettingsDep,
              image: Annotated[UploadFile, File(description="The image to check (JPG or PNG)")]) -> dict:
     """Check an image before analysis: file, size, Doppler/CEUS colour (refused), and heuristic
     checks for blur, exposure and an ultrasound-like frame (warnings). Nothing is stored. The
-    ``liver`` check is ``manual``: no model here checks which organ is shown."""
+    ``liver`` check is automatic and follows the frame check: no model here checks the organ."""
     require(can_create_research_case(actor), forbidden(DOCTORS_ONLY))
     return validate_image(read_upload(image, settings.max_upload_mb))
 
@@ -65,10 +65,11 @@ def case_out(row: Case) -> dict:
             "patient_id": row.patient_id}
 
 
-def validation_record(checks: dict, liver_confirmed: bool) -> dict:
+def validation_record(checks: dict, liver_confirmed: bool, liver_check: str = "automatic") -> dict:
     """What the image checks found, kept with the image inference (the input's validation result)."""
     return {"checks_version": IMAGE_CHECKS_VERSION, "ok": checks["ok"], "format": checks["format"],
             "width": checks["width"], "height": checks["height"], "liver_confirmed": liver_confirmed,
+            "liver_check": liver_check,
             "checks": [{k: c[k] for k in ("id", "status", "heuristic", "value")} for c in checks["checks"]]}
 
 
@@ -79,20 +80,24 @@ def create_case(actor: ActorDep, request: Request, db: DbDep, models: ModelsDep,
                 correlation_id: CorrelationDep,
                 image: Annotated[UploadFile, File(description="One B-mode liver ultrasound image (JPG or PNG)")],
                 report_text: Annotated[str | None, Form(description="The radiology report text, if any")] = None,
-                same_exam: Annotated[bool, Form(description="The user confirmed the image and report are from "
-                                                           "the same examination")] = False,
-                liver_confirmed: Annotated[bool, Form(description="The user confirmed the image shows the liver. "
-                                                                 "Required: no model checks the organ")] = False,
-                deidentified_confirmed: Annotated[bool, Form(description="The user confirmed the image and report "
-                                                                        "are synthetic or de-identified. Required "
-                                                                        "(MVP-1: no identifiable patient data)")
-                                                  ] = False,
+                same_exam: Annotated[bool, Form(description="The image and report are from the same examination "
+                                                           "(the web app sends true unless the doctor says "
+                                                           "they are not)")] = False,
+                liver_confirmed: Annotated[bool | None, Form(description="Optional. Left out, the automatic "
+                                                                        "organ check decides; false refuses the "
+                                                                        "image")] = None,
+                deidentified_confirmed: Annotated[bool | None, Form(description="Optional. Identifiers are "
+                                                                               "always removed from the report "
+                                                                               "automatically, and the image's "
+                                                                               "metadata is stripped")] = None,
                 patient_id: Annotated[int | None, Form(description="Phase 2: the patient this examination is for. "
                                                                    "Needs a verified doctor with an active care "
                                                                    "link and consent; 404 otherwise")] = None,
                 ) -> dict:
-    """Analyse a case and save it. The image must pass the checks of ``/validate`` (422 otherwise),
-    and ``liver_confirmed`` must be true (422 otherwise). The report is optional; without ``same_exam``
+    """Analyse a case and save it. The image must pass the checks of ``/validate`` (422 otherwise).
+    The organ check is automatic (``liver_confirmed=false`` still refuses). Names, IDs, dates, phone
+    numbers and e-mails are removed from the report automatically before it is read or stored
+    (``content.deidentification`` says how many), and the stored image has no metadata. The report is optional; without ``same_exam``
     the image and report results are not compared. If only the report reader is missing, the case is
     still analysed and its report part says so (status ``unavailable``). Each model run is stored as
     an immutable inference record with its provenance (``inferences``). Doctors only; the case is the
@@ -105,10 +110,8 @@ def create_case(actor: ActorDep, request: Request, db: DbDep, models: ModelsDep,
     failed = [c for c in checks["checks"] if c["status"] == "fail"]
     if failed:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, failed[0]["message"])
-    if not liver_confirmed:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, LIVER_REQUIRED)
-    if not deidentified_confirmed:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, ATTESTATION_REQUIRED)
+    if liver_confirmed is False:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, LIVER_REFUSED)
     link = None
     if patient_id is not None:
         # Phase 2 only (synthetic patients); refused before any model runs.
@@ -122,6 +125,10 @@ def create_case(actor: ActorDep, request: Request, db: DbDep, models: ModelsDep,
     if report_text is not None and len(report_text) > settings.max_report_chars:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                             f"The report is longer than {settings.max_report_chars} characters")
+    removed: dict[str, int] = {}
+    if report_text is not None:
+        # Before any model reads it and before it is stored: the identifiers never reach either.
+        report_text, removed = deidentify(report_text)
     try:
         image_result = models.predict_image(picture)
     except ModelUnavailable:
@@ -146,6 +153,8 @@ def create_case(actor: ActorDep, request: Request, db: DbDep, models: ModelsDep,
             report_error_kind = "failed"
     name = (image.filename or "image")[:255]
     content = build_case(image_result, name, report_text, report_result, same_exam, report_error)
+    content["deidentification"] = {"version": DEIDENTIFY_VERSION, "removed": removed,
+                                   "image_metadata_stripped": True}
     image_sha = hashlib.sha256(data).hexdigest()
     now = datetime.now(timezone.utc)
     row = Case(
@@ -154,7 +163,8 @@ def create_case(actor: ActorDep, request: Request, db: DbDep, models: ModelsDep,
         same_exam=same_exam, image_label=content["image"]["label"], image_status=content["image"]["status"],
         report_status=content["report"]["status"] if content["report"] else None,
         flag_count=len(content["flags"]), flag_fields=sorted({f["field_name"] for f in content["flags"]}),
-        content=content, liver_confirmed=True, data_attestation=ATTESTATION, created_at=now,
+        content=content, liver_confirmed=True,
+        data_attestation=ATTESTATION if deidentified_confirmed else AUTO_ATTESTATION, created_at=now,
         expires_at=expiry_for(now, settings.demo_retention_days),
     )
     if link is not None:
@@ -165,7 +175,8 @@ def create_case(actor: ActorDep, request: Request, db: DbDep, models: ModelsDep,
     stored, width, height = strip_metadata(picture)
     get_storage().save(row, stored, CASE_FORMATS[picture.format], image_sha, actor.user_id, True, width, height)
     db.add(row)
-    add_inference(db, row, cv_record(models, image_result, image_sha, validation_record(checks, True)), correlation_id)
+    add_inference(db, row, cv_record(models, image_result, image_sha, validation_record(checks, True, "manual" if liver_confirmed else "automatic")),
+                  correlation_id)
     if report_text is not None:
         report_sha = hashlib.sha256(report_text.encode("utf-8")).hexdigest()
         add_inference(db, row, nlp_record(models, report_result, report_sha, report_error_kind), correlation_id)
@@ -183,6 +194,7 @@ def list_cases(actor: ActorDep, db: DbDep,
                flagged: Annotated[bool | None, Query(description="Only cases with (true) or without (false) "
                                                                  "review flags")] = None,
                q: Annotated[str | None, Query(max_length=120, description="Search the image file name")] = None,
+               patient_id: Annotated[int | None, Query(description="Only this linked patient's cases")] = None,
                limit: Annotated[int, Query(ge=1, le=100)] = 20,
                offset: Annotated[int, Query(ge=0)] = 0) -> CasePage:
     """The signed-in doctor's cases, newest first: research cases, and patients' cases while the care
@@ -192,6 +204,8 @@ def list_cases(actor: ActorDep, db: DbDep,
              or_(Case.patient_id.is_(None), Case.patient_id.in_(accessible_patient_ids(db, actor)))]
     if flagged is not None:
         where.append(Case.flag_count > 0 if flagged else Case.flag_count == 0)
+    if patient_id is not None:
+        where.append(Case.patient_id == patient_id)
     if q:
         where.append(Case.image_name.ilike(f"%{escape_like(q)}%", escape="\\"))
     total = db.scalar(select(func.count()).select_from(Case).where(*where))

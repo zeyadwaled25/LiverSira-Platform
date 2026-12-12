@@ -1,5 +1,8 @@
-import { useState, type FormEvent } from "react";
-import { api, ApiError } from "../api";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
+import { api, ApiError, type DoctorProfile } from "../api";
+import { VerifiedIcon } from "../components/Icons";
+import { initials } from "../components/UserMenu";
 import { useAuth } from "../auth";
 import { hasKey, useI18n } from "../i18n";
 
@@ -10,6 +13,15 @@ export default function AccountPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [profile, setProfile] = useState<DoctorProfile | null>(null);
+  const doctor = user?.role === "DOCTOR";
+  useEffect(() => {
+    if (!doctor) return;
+    api
+      .doctorProfile()
+      .then(setProfile)
+      .catch(() => setProfile(null));
+  }, [doctor]);
 
   async function download() {
     setError(null);
@@ -40,11 +52,87 @@ export default function AccountPage() {
   }
 
   if (!user) return null;
+  const status = user.verification_status ?? "NOT_SUBMITTED";
+  const verified = doctor && status === "APPROVED";
+  const statusKey = `verify.${status}`;
   return (
     <div className="page narrow">
       <h1>{t("account.title")}</h1>
       <p className="lead">{t("account.lead")}</p>
+      <section className="card about-card account-head">
+        <span className={`avatar xl${verified ? " verified" : ""}`} aria-hidden="true">
+          {initials(user.full_name)}
+        </span>
+        <div>
+          <h2>
+            <bdi>{user.full_name}</bdi>
+          </h2>
+          <p className="muted small" dir="ltr">
+            {user.email}
+          </p>
+          <span className="row">
+            <span className="tag">
+              {user.role && hasKey(`role.${user.role}`) ? t(`role.${user.role}` as never) : user.role}
+            </span>
+            {doctor && (
+              <span className={`status-pill${verified ? " ok" : status === "PENDING" ? " warn" : ""}`}>
+                {verified && <VerifiedIcon size={12} />} {hasKey(statusKey) ? t(statusKey) : status}
+              </span>
+            )}
+          </span>
+        </div>
+      </section>
+      {doctor && (
+        <section className="card about-card">
+          <h2>{t("account.professional")}</h2>
+          {verified ? (
+            <p className="muted small">{t("account.verifiedText")}</p>
+          ) : (
+            <p className="muted small">
+              {status === "PENDING" ? t("nudge.pending") : t("nudge.unverified")}{" "}
+              {status !== "PENDING" && <Link to="/verification">{t("nudge.action")}</Link>}
+            </p>
+          )}
+          {profile?.license_number && (
+            <dl className="versions">
+              <div className="version-row">
+                <dt>{t("verify.license")}</dt>
+                <dd>
+                  <bdi>{profile.license_number}</bdi>
+                </dd>
+              </div>
+              <div className="version-row">
+                <dt>{t("verify.authority")}</dt>
+                <dd>
+                  <bdi>{profile.license_authority}</bdi>
+                </dd>
+              </div>
+              <div className="version-row">
+                <dt>{t("verify.specialty")}</dt>
+                <dd>
+                  <bdi>{profile.specialty}</bdi>
+                </dd>
+              </div>
+              {profile.institution && (
+                <div className="version-row">
+                  <dt>{t("verify.institution")}</dt>
+                  <dd>
+                    <bdi>{profile.institution}</bdi>
+                  </dd>
+                </div>
+              )}
+              {verified && profile.decided_at && (
+                <div className="version-row">
+                  <dt>{t("account.verifiedOn")}</dt>
+                  <dd>{dateTime(profile.decided_at)}</dd>
+                </div>
+              )}
+            </dl>
+          )}
+        </section>
+      )}
       <section className="card about-card">
+        <h2>{t("account.details")}</h2>
         <dl className="versions">
           <div className="version-row">
             <dt>{t("account.name")}</dt>

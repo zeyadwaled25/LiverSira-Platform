@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { api, type ModelInfo } from "../api";
 import { useI18n, type Lang } from "../i18n";
 import { InfoNote } from "../components/FlagBox";
+import { BlockedIcon, CheckIcon, FlagIcon, WarningIcon } from "../components/Icons";
 
 // The model card in the words of the MVP-1 design, in both languages.
 const CONTENT: Record<
@@ -150,7 +151,7 @@ function ServerStatus() {
   }, []);
   if (!models || models.length === 0) return null;
   return (
-    <section className="card about-card">
+    <section className="card">
       <h2>{t("about.server")}</h2>
       <ul className="status-list">
         {models.map((m) => (
@@ -178,11 +179,7 @@ function useServerVersions(rows: [string, string][]): [string, string][] {
   }, []);
   const label = (kind: "cv" | "nlp") => models?.find((m) => m.kind === kind)?.version_label;
   const [image, report, ...rest] = rows;
-  return [
-    [image[0], label("cv") ?? image[1]],
-    [report[0], label("nlp") ?? report[1]],
-    ...rest,
-  ];
+  return [[image[0], label("cv") ?? image[1]], [report[0], label("nlp") ?? report[1]], ...rest];
 }
 
 export default function AboutPage() {
@@ -190,33 +187,65 @@ export default function AboutPage() {
   const { t, lang } = useI18n();
   const c = CONTENT[lang];
   const versionRows = useServerVersions(c.versionRows);
+  // The headline numbers, from the results table: [measure, result].
+  const tiles = c.rows.map(([measure, result]) => ({ measure, value: result.split(" ")[0], detail: result }));
   return (
-    <div className="page narrow">
-      <h1>{c.title}</h1>
-      <p className="lead">{c.lead}</p>
+    <div className="page about">
+      <header className="about-hero">
+        <h1>{c.title}</h1>
+        <p className="lead">{c.lead}</p>
+      </header>
+
+      <section className="stat-grid three" aria-label={c.results}>
+        {tiles.map((tile) => (
+          <div key={tile.measure} className="card stat static">
+            <span className="stat-value" dir="ltr">
+              {tile.value}
+            </span>
+            <span className="stat-label">{tile.measure}</span>
+            <span className="muted small" dir="auto">
+              <bdi>{tile.detail}</bdi>
+            </span>
+          </div>
+        ))}
+      </section>
+
+      <div className="about-grid">
+        <section className="card">
+          <h2>{c.imageModel}</h2>
+          <h3>{c.does}</h3>
+          <ul className="icon-list ok">
+            {c.doesItems.map((item) => (
+              <li key={item}>
+                <CheckIcon /> <span>{item}</span>
+              </li>
+            ))}
+          </ul>
+          <h3>{c.doesNot}</h3>
+          <ul className="icon-list no">
+            {c.doesNotItems.map((item) => (
+              <li key={item}>
+                <BlockedIcon /> <span>{item}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="card">
+          <h2>{c.reader}</h2>
+          <p>{c.readerText}</p>
+          <ul className="icon-list warn">
+            {c.readerItems.map((item) => (
+              <li key={item}>
+                <FlagIcon /> <span>{item}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
 
       <section className="card about-card">
-        <h2>{c.imageModel}</h2>
-        <div className="two-col">
-          <div>
-            <h3>{c.does}</h3>
-            <ul>
-              {c.doesItems.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </div>
-          <div>
-            <h3>{c.doesNot}</h3>
-            <ul>
-              {c.doesNotItems.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </div>
-        </div>
-
-        <h3>{c.results}</h3>
+        <h2>{c.results}</h2>
         <div className="table-wrap">
           <table className="data-table">
             <thead>
@@ -230,10 +259,10 @@ export default function AboutPage() {
               {c.rows.map(([m, r, ci]) => (
                 <tr key={m}>
                   <td>{m}</td>
-                  <td>
+                  <td className="num">
                     <bdi>{r}</bdi>
                   </td>
-                  <td>
+                  <td className="num">
                     <bdi>{ci}</bdi>
                   </td>
                 </tr>
@@ -242,40 +271,37 @@ export default function AboutPage() {
           </table>
         </div>
         <InfoNote>{c.dataset}</InfoNote>
+      </section>
 
-        <h3>{c.limitsTitle}</h3>
-        <ul className="limits">
+      <section className="about-card">
+        <h2 className="section-title">{c.limitsTitle}</h2>
+        <div className="limit-grid">
           {c.limits.map(([title, text]) => (
-            <li key={title}>
-              <strong>{title}</strong> {text}
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section className="card about-card">
-        <h2>{c.reader}</h2>
-        <p>{c.readerText}</p>
-        <ul>
-          {c.readerItems.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
-        </ul>
-      </section>
-
-      <section className="card about-card">
-        <h2>{c.versions}</h2>
-        <dl className="versions">
-          {versionRows.map(([k, v]) => (
-            <div key={k} className="version-row">
-              <dt>{k}</dt>
-              <dd dir="ltr">{v}</dd>
+            <div key={title} className="card limit">
+              <WarningIcon />
+              <div>
+                <strong>{title}</strong>
+                <p className="muted small">{text}</p>
+              </div>
             </div>
           ))}
-        </dl>
+        </div>
       </section>
 
-      <ServerStatus />
+      <div className="about-grid">
+        <section className="card">
+          <h2>{c.versions}</h2>
+          <dl className="versions">
+            {versionRows.map(([k, v]) => (
+              <div key={k} className="version-row">
+                <dt>{k}</dt>
+                <dd dir="ltr">{v}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+        <ServerStatus />
+      </div>
 
       <button type="button" className="btn" onClick={() => navigate(-1)}>
         {t("about.back")}

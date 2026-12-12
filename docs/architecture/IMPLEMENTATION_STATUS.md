@@ -19,7 +19,7 @@ did not build, and the default the code uses for each open decision. Updated wit
 | 2 Research-demo data protection | Done | `storage/`, `retention.py`, export and account deletion, migration `0003` |
 | 3 Roles, account status, policies, audit trail | Done | `policies/`, `identity/`, `audit.py`, `ratelimit.py`, migration `0004` |
 | 4 Doctor profile and verification | Done (synthetic verification only) | `identity/doctor.py`, `routers/verification.py`, migration `0005` |
-| 5 Patients, consent, CareLink | Built behind `LIVERSIRA_PHASE2_REGISTRY` (off), synthetic only | `identity/patients.py`, `policies/patients.py`, `routers/care.py`, migration `0006` |
+| 5 Patients, consent, CareLink | Built behind `LIVERSIRA_PHASE2_REGISTRY` (on by default since the December update), test data only | `identity/patients.py`, `policies/patients.py`, `routers/care.py`, migration `0006` |
 | 6 Review, decisions, patient reports | Review: on for research cases. Patient reports: behind the Phase 2 flag | `policies/review.py`, `routers/review.py`, migration `0007` |
 | 7 Coordinator workflow | **Not built**: waits for D-06 | — |
 | 8 Eligibility, registry, encounters, labs | **Not built**: waits for D-10 (physician-approved criteria) | — |
@@ -52,7 +52,7 @@ always `false` in this code, so no screen can appear for them by accident.
 | D-01 patient sees AI output | Never: patient answers are an allowlist (`PatientExamination`), tested for leaks | `routers/review.py` |
 | D-02 who verifies doctors | A SYSTEM_ADMIN decides; **real verification PENDING_APPROVAL** | `routers/verification.py` |
 | D-03 patient self-upload | Off (not built) | — |
-| D-04 patient onboarding | Doctor invitation + claim (no self-registration) | `routers/care.py` |
+| D-04 patient onboarding | Doctor invitation + claim, **or** patient self-registration followed by a doctor's link request by e-mail that the patient accepts with consent | `routers/auth.py`, `routers/care.py` |
 | D-05 private research cases | Kept, owner-only | `policies/cases.py` |
 | D-06 coordinator | Role exists, no permissions, not registrable | `policies/__init__.py` |
 | D-07 re-verification on credential change | On | `LIVERSIRA_REVERIFY_ON_CREDENTIAL_CHANGE` |
@@ -68,16 +68,32 @@ always `false` in this code, so no screen can appear for them by accident.
 | N-05 organizations | Single tenant | — |
 | N-06 legacy accounts | Active doctors, NOT_SUBMITTED | migration `0004` |
 | N-07 token storage | `localStorage` + CSP (httpOnly cookie still recommended before real patients) | `frontend/src/api.ts` |
-| N-08 organ gate | Server-side liver attestation; heuristic checks warn or refuse as before | `routers/cases.py` |
+| N-08 organ gate | Automatic: the `liver` check follows the B-mode frame check (no tick); `liver_confirmed=false` still refuses; each inference records `liver_check: automatic` | `validation.py`, `routers/cases.py` |
 | N-09 AI public interface | Not requested yet: the adapter uses the package as is and records the runtime per inference | `ai/adapter.py` |
 | N-10 scope documents | Baseline summary committed; the full text should replace it | `docs/architecture/` |
 | N-11 NLP on ultrasound reports | Kept, `RESEARCH_ONLY`, with the CT caveat | — |
-| N-12 burned-in identifiers | Attestation + retention, no OCR claims | — |
+| N-12 burned-in identifiers | Report identifiers removed automatically by rules (`deid_rules_v1`) before analysis and storage; image metadata stripped; no OCR claims for text burned into the image | `deidentify.py` |
 | N-13 synchronous inference | Synchronous; each attempt recorded with its status | — |
 
-## Turning on the Phase 2 preview (synthetic data only)
+## Roles, dashboard and linking (December 2026 update)
 
-1. Set `LIVERSIRA_PHASE2_REGISTRY=true` and restart. Nothing else changes for research cases.
+- **Sign-in by account type:** the sign-in screen has Doctor, Patient and Admin tabs; the server refuses
+  an account of another type (`wrong_role`), and each type lands on its own screen (doctor dashboard,
+  My care, Administration).
+- **Doctor dashboard** (`GET /api/dashboard`): counts, what waits for review and the newest cases.
+- **Verification** disappears once approved: the request screen redirects to Account details, which
+  shows the professional details and a Verified mark (also in the account menu and on the dashboard).
+- **Account menu:** the name and avatar open a menu (Account details, verification while needed,
+  About the model, language, sign out); the Account and About links left the main navigation.
+- **Patients:** patients can sign up; a verified doctor links to them by e-mail and the patient accepts
+  with consent from My care. A linked patient has a page with their examinations and a "New case for
+  this patient" button.
+- **New case:** nothing to tick. The organ check, the removal of identifiers and the same-examination
+  default are automatic.
+
+## The Phase 2 features (test data only)
+
+1. They are on by default (`LIVERSIRA_PHASE2_REGISTRY`, set it to `false` to hide them). Nothing else changes for research cases.
 2. Provision an admin, have a doctor fill in their profile and ask for verification, approve it.
 3. The doctor opens **Patients**, adds a synthetic patient (the tick is required) and gives the
    one-time invitation link to the test patient, who creates their account with consent.
