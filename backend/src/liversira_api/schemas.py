@@ -17,6 +17,8 @@ class RegisterRequest(BaseModel):
     role: Literal["DOCTOR", "PATIENT"] = Field(
         default="DOCTOR", description="DOCTOR (default) or PATIENT. A patient account can be linked to doctors "
                                       "later; SYSTEM_ADMIN is never self-registered")
+    remember: bool = Field(default=False, description="Remember me on this device: the token lasts "
+                                                      "LIVERSIRA_REMEMBER_DAYS days instead of LIVERSIRA_TOKEN_MINUTES")
 
     @field_validator("full_name")
     @classmethod
@@ -44,6 +46,8 @@ class LoginRequest(BaseModel):
     role: Literal["DOCTOR", "PATIENT", "SYSTEM_ADMIN"] | None = Field(
         default=None, description="The account type chosen on the sign-in screen. When given, an account of "
                                   "another type is refused (403, code wrong_role) so each type has its own door")
+    remember: bool = Field(default=False, description="Remember me on this device: the token lasts "
+                                                      "LIVERSIRA_REMEMBER_DAYS days instead of LIVERSIRA_TOKEN_MINUTES")
 
 
 class DeleteAccountRequest(BaseModel):

@@ -1,6 +1,8 @@
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
+import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Checkbox } from "../components/Checkbox";
+import { KeyboardScrollView } from "../components/KeyboardScrollView";
 import { LanguageToggle } from "../components/LanguageToggle";
 import { Logo } from "../components/Logo";
 import { Banner, Button, Card, Disclaimer, H1, Input, LinkText, Muted, Pill, Row, Segmented, Txt } from "../components/ui";
@@ -25,6 +27,7 @@ export default function SignIn() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [remember, setRemember] = useState(true);
 
   const doors: { value: Door; label: string; icon: "users" | "user" | "shield" }[] = [
     { value: "DOCTOR", label: t("auth.as.DOCTOR"), icon: "users" },
@@ -52,9 +55,9 @@ export default function SignIn() {
     setBusy(true);
     try {
       const response = signup
-        ? await api.register(email.trim(), name.trim(), password, role === "PATIENT" ? "PATIENT" : "DOCTOR")
-        : await api.login(email.trim(), password, role);
-      await signIn(response);
+        ? await api.register(email.trim(), name.trim(), password, role === "PATIENT" ? "PATIENT" : "DOCTOR", remember)
+        : await api.login(email.trim(), password, role, remember);
+      await signIn(response, remember);
     } catch (e) {
       setError(e instanceof ApiError ? authError(e) : t("common.error"));
       setBusy(false);
@@ -68,11 +71,8 @@ export default function SignIn() {
   }
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.bg }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <ScrollView
-        contentContainerStyle={{ padding: space.lg, paddingTop: insets.top + space.lg, gap: space.lg }}
-        keyboardShouldPersistTaps="handled"
-      >
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <KeyboardScrollView contentContainerStyle={{ padding: space.lg, paddingTop: insets.top + space.lg, gap: space.lg }}>
         <Row style={{ justifyContent: "space-between" }}>
           <Logo size={34} />
           <LanguageToggle />
@@ -125,6 +125,10 @@ export default function SignIn() {
             onSubmitEditing={submit}
             testID="password"
           />
+          <View>
+            <Checkbox checked={remember} onChange={setRemember} text={t("m.remember")} testID="remember" />
+            <Muted>{t("m.rememberHint")}</Muted>
+          </View>
           {error ? <Banner tone="flag">{error}</Banner> : null}
           <Button
             variant="primary"
@@ -141,10 +145,10 @@ export default function SignIn() {
             </Row>
           )}
         </Card>
-      </ScrollView>
+      </KeyboardScrollView>
       <View style={{ paddingBottom: insets.bottom }}>
         <Disclaimer />
       </View>
-    </KeyboardAvoidingView>
+    </View>
   );
 }

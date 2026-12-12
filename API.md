@@ -30,6 +30,7 @@ checkpoint (see the NLP section of the LiverSira-AI README).
 | `LIVERSIRA_DATABASE_URL` | `sqlite:///./liversira.db` | PostgreSQL: `postgresql://user:pass@host/db` (install the `postgres` extra) |
 | `LIVERSIRA_JWT_SECRET` | random per start | Without it, sign-ins end when the server restarts |
 | `LIVERSIRA_TOKEN_MINUTES` | `720` | Token lifetime |
+| `LIVERSIRA_REMEMBER_DAYS` | `30` | Token lifetime when a sign-in or sign-up sends `"remember": true` ("Remember me" in the mobile app); `0` turns it off. Signing out everywhere still ends it at once |
 | `LIVERSIRA_CORS_ORIGINS` | `http://localhost:5173,…` | Comma-separated origins of the web app |
 | `LIVERSIRA_MAX_UPLOAD_MB` | `10` | Largest image upload |
 | `LIVERSIRA_MAX_REPORT_CHARS` | `20000` | Longest report text |
@@ -59,7 +60,7 @@ routes need `Authorization: Bearer <token>`, and each user sees only their own c
 | Method | Path | |
 |---|---|---|
 | POST | `/api/auth/register` | `{email, full_name, password, role?}` → token. `role`: `DOCTOR` (default) or `PATIENT` (needs Phase 2; creates the patient record). Password: 8+ characters with a letter and a digit. 409 if the e-mail exists |
-| POST | `/api/auth/login` | `{email, password, role?}` → token. 401 on a wrong e-mail or password (same answer for both). With `role` (`DOCTOR`, `PATIENT`, `SYSTEM_ADMIN`: the sign-in screen's tabs), an account of another type gets 403 `{detail: {code: "wrong_role", role, message}}`, checked after the password |
+| POST | `/api/auth/login` | `{email, password, role?, remember?}` → token (with `remember`, it lasts `LIVERSIRA_REMEMBER_DAYS`). 401 on a wrong e-mail or password (same answer for both). With `role` (`DOCTOR`, `PATIENT`, `SYSTEM_ADMIN`: the sign-in screen's tabs), an account of another type gets 403 `{detail: {code: "wrong_role", role, message}}`, checked after the password |
 | GET | `/api/dashboard` | DOCTOR: counts (cases, this week, flagged, waiting for review, linked patients, unanswered requests), the verification status and the 6 newest cases |
 | POST | `/api/auth/token` | The same sign-in as a form, for `/docs` |
 | GET | `/api/auth/me` | The signed-in user with `role`, `account_status`, `verification_status`, `capabilities` and the server's `features` |

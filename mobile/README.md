@@ -14,6 +14,15 @@ on the phone gets a link to the web app.
 
 English and Arabic (right to left, IBM Plex Sans Arabic) switch from Account without a restart.
 
+**Remember me** (ticked by default on the sign-in screen) keeps the sign-in on the phone for 30 days
+(`LIVERSIRA_REMEMBER_DAYS` on the server); untick it on a shared phone and closing the app signs out.
+"Sign out everywhere" in Account ends every remembered sign-in of the account at once.
+
+**Offline**: each screen's last answer is saved in the app's private storage. With no connection,
+or while the demo server wakes up, the app opens with the remembered account and shows those copies,
+marked "You are offline" with the time they were saved. Nothing is sent offline: a new case, a review
+or a link needs the server. Case images may not show offline. The saved copies are deleted on sign-out.
+
 ## Run it on your phone (Expo Go)
 
 ```bash

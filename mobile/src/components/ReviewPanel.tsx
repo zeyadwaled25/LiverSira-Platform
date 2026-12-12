@@ -1,42 +1,15 @@
 import { useEffect, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { api, ApiError, type Case, type DecisionKind, type NextAction, type ReviewState } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { flagText, label, writtenLtr } from "../lib/text";
 import { colors, space } from "../lib/theme";
-import { Banner, Button, Card, H2, Icon, Input, Muted, Pill, Row, Segmented, Txt } from "./ui";
+import { Checkbox } from "./Checkbox";
+import { Banner, Button, Card, H2, Input, Muted, Pill, Row, Segmented, Txt } from "./ui";
 
 const NEXT_ACTIONS: NextAction[] = ["none", "follow_up", "further_imaging", "refer", "discuss"];
 const DECISIONS: DecisionKind[] = ["MANUAL_REVIEW", "NO_FURTHER_ACTION", "FOLLOW_UP", "REFER"];
 
-export function Checkbox({ checked, onChange, text }: { checked: boolean; onChange: (v: boolean) => void; text: string }) {
-  return (
-    <Pressable
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked }}
-      onPress={() => onChange(!checked)}
-      style={{ flexDirection: "row", gap: space.sm, alignItems: "flex-start", paddingVertical: 4 }}
-    >
-      <View
-        style={{
-          width: 22,
-          height: 22,
-          borderRadius: 6,
-          borderWidth: 2,
-          borderColor: checked ? colors.action : "#94a3b8",
-          backgroundColor: checked ? colors.action : colors.card,
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        {checked ? <Icon name="check" size={14} color={colors.white} /> : null}
-      </View>
-      <Txt size={14} style={{ flex: 1 }}>
-        {text}
-      </Txt>
-    </Pressable>
-  );
-}
 
 /** The doctor's review of a case: acknowledge the flags, write an interpretation and the next action,
  * record decisions, and for a patient's case write and publish the patient report. The server enforces

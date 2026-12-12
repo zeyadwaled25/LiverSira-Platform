@@ -20,6 +20,7 @@ import {
 } from "react-native";
 import { useI18n } from "../lib/i18n";
 import { colors, fonts, radius, space, type Weight } from "../lib/theme";
+import { KeyboardScrollView } from "./KeyboardScrollView";
 
 export type IconName = ComponentProps<typeof Feather>["name"];
 
@@ -76,10 +77,9 @@ export function Screen({
 }) {
   if (!scroll) return <View style={[styles.screen, styles.screenBody]}>{children}</View>;
   return (
-    <ScrollView
+    <KeyboardScrollView
       style={styles.screen}
       contentContainerStyle={styles.screenBody}
-      keyboardShouldPersistTaps="handled"
       refreshControl={
         onRefresh ? (
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.action} />
@@ -87,7 +87,7 @@ export function Screen({
       }
     >
       {children}
-    </ScrollView>
+    </KeyboardScrollView>
   );
 }
 

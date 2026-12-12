@@ -7,6 +7,7 @@ import { useCaseDraft } from "../../lib/caseDraft";
 import { useI18n } from "../../lib/i18n";
 import { label } from "../../lib/text";
 import { useLoad } from "../../lib/useLoad";
+import { OfflineNote } from "../../components/OfflineNote";
 
 /** One linked patient: their details, the link, and the examinations filed for them. */
 export default function PatientRecord() {
@@ -14,12 +15,13 @@ export default function PatientRecord() {
   const patientId = Number(id);
   const { t, dateTime } = useI18n();
   const { setPatientId } = useCaseDraft();
-  const { data, error, refreshing, refresh } = useLoad(
+  const { data, savedAt, error, refreshing, refresh } = useLoad(
     () =>
       Promise.all([api.patient(patientId), api.cases({ patient_id: patientId, limit: 50 })]).catch((e) => {
         throw e instanceof ApiError && e.status === 404 ? new ApiError(404, t("patient.noAccess")) : e;
       }),
     [patientId],
+    `patient:${patientId}`,
   );
 
   if (error) {
@@ -42,6 +44,7 @@ export default function PatientRecord() {
   return (
     <Screen refreshing={refreshing} onRefresh={refresh}>
       <Stack.Screen options={{ title: patient.display_name }} />
+      <OfflineNote savedAt={savedAt} />
       <Muted ltr>{patient.public_ref}</Muted>
       <H1>{patient.display_name}</H1>
       <Button

@@ -7,6 +7,7 @@ import { api } from "../../lib/api";
 import { useI18n } from "../../lib/i18n";
 import { space } from "../../lib/theme";
 import { useLoad } from "../../lib/useLoad";
+import { OfflineNote } from "../../components/OfflineNote";
 
 const PAGE = 10;
 // The dashboard's tiles open History with the matching filter.
@@ -56,9 +57,10 @@ export default function History() {
     return () => clearTimeout(timer);
   }, [text]);
 
-  const { data: page, error, refreshing, refresh } = useLoad(
+  const { data: page, savedAt, error, refreshing, refresh } = useLoad(
     () => api.cases({ ...query(filter), q: search, limit: PAGE, offset }),
     [filter, search, offset],
+    `cases:${filter}:${search}:${offset}`,
   );
 
   return (
@@ -77,6 +79,7 @@ export default function History() {
         options={FILTERS.map((f) => ({ value: f, label: t(FILTER_LABEL[f]) }))}
       />
       {error ? <Banner tone="flag">{error}</Banner> : null}
+      <OfflineNote savedAt={savedAt} />
       {!page && !error && (
         <>
           <SkeletonCard />

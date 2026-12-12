@@ -7,12 +7,15 @@ import { useI18n } from "../../lib/i18n";
 import { label } from "../../lib/text";
 import { colors, space } from "../../lib/theme";
 import { useLoad } from "../../lib/useLoad";
+import { OfflineNote } from "../../components/OfflineNote";
 
 /** The patient's own care: their reference, doctors' requests, their doctors and their consent. */
 export default function MyCare() {
   const { t, dateTime } = useI18n();
-  const { data, error: loadError, refreshing, refresh, reload } = useLoad(() =>
-    Promise.all([api.myCareLinks(), api.myConsents(), api.myPatient().catch(() => null)]),
+  const { data, savedAt, error: loadError, refreshing, refresh, reload } = useLoad(
+    () => Promise.all([api.myCareLinks(), api.myConsents(), api.myPatient().catch(() => null)]),
+    [],
+    "care",
   );
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +53,7 @@ export default function MyCare() {
       <Muted>{t("care.lead")}</Muted>
       {message ? <Banner tone="action">{message}</Banner> : null}
       {error ? <Banner tone="flag">{error}</Banner> : null}
+      <OfflineNote savedAt={savedAt} />
 
       {me && (
         <Card>

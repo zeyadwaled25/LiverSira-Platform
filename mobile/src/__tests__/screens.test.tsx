@@ -5,6 +5,7 @@ import { FlagBanner, ReportCard } from "../components/CaseParts";
 import { ImageChecks } from "../components/ImageChecks";
 import type { Case } from "../lib/api";
 import { AuthProvider } from "../lib/auth";
+import { storage, TOKEN_KEY } from "../lib/storage";
 import { I18nProvider, type Lang } from "../lib/i18n";
 
 function wrap(node: ReactNode, lang: Lang = "en") {
@@ -38,7 +39,26 @@ test("sign in sends the chosen account type", async () => {
   await fireEvent.press(screen.getByTestId("submit"));
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/api\/auth\/login$/), expect.anything()));
   const login = fetchMock.mock.calls.find(([u]: [string]) => String(u).endsWith("/api/auth/login"))!;
-  expect(JSON.parse(login[1].body)).toEqual({ email: "p@x.org", password: "secret123", role: "PATIENT" });
+  expect(JSON.parse(login[1].body)).toEqual({ email: "p@x.org", password: "secret123", role: "PATIENT", remember: true });
+  await waitFor(async () => expect(await storage.get(TOKEN_KEY)).toBe("tok"));
+});
+
+test("without Remember me the sign-in is not kept on the phone", async () => {
+  await storage.remove(TOKEN_KEY);
+  fetchMock.mockImplementation((url: string) =>
+    url.endsWith("/api/auth/login")
+      ? answer(200, { access_token: "short", token_type: "bearer", expires_in: 60, user: { id: 2, email: "d@x.org", full_name: "D", created_at: "2026-01-01", role: "DOCTOR" } })
+      : answer(200, { id: 2, email: "d@x.org", full_name: "D", created_at: "2026-01-01", role: "DOCTOR" }),
+  );
+  await wrap(<SignIn />);
+  await fireEvent.press(await screen.findByTestId("remember"));
+  await fireEvent.changeText(screen.getByTestId("email"), "d@x.org");
+  await fireEvent.changeText(screen.getByTestId("password"), "secret123");
+  await fireEvent.press(screen.getByTestId("submit"));
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/api\/auth\/me$/), expect.anything()));
+  const login = fetchMock.mock.calls.find(([u]: [string]) => String(u).endsWith("/api/auth/login"))!;
+  expect(JSON.parse(login[1].body).remember).toBe(false);
+  expect(await storage.get(TOKEN_KEY)).toBeNull();
 });
 
 test("a wrong account type is explained in Arabic", async () => {
