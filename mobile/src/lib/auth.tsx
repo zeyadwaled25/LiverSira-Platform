@@ -1,11 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, setUnauthorizedHandler, tokenStore, type TokenResponse, type User } from "./api";
+import { isUnreachable, offlineCache } from "./offline";
+
+const ME = "me";
 
 interface AuthState {
   user: User | null;
   /** True until the saved token has been checked at start-up. */
   loading: boolean;
-  signIn: (response: TokenResponse) => Promise<void>;
+  /** `remember`: keep the sign-in on this phone after the app is closed (default yes). */
+  signIn: (response: TokenResponse, remember?: boolean) => Promise<void>;
   signOut: () => Promise<void>;
   /** Sign out on every device: the server ends all of this account's sessions. */
   signOutEverywhere: () => Promise<void>;
@@ -19,18 +23,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // Signing out also deletes the screens saved for offline use: they belong to this account.
   const signOut = useCallback(async () => {
     await tokenStore.clear();
+    await offlineCache.clear();
     setUser(null);
   }, []);
 
   const refresh = useCallback(async () => {
-    setUser(await api.me());
+    const me = await api.me();
+    void offlineCache.write(ME, me);
+    setUser(me);
   }, []);
 
   const signIn = useCallback(
-    async (response: TokenResponse) => {
-      await tokenStore.set(response.access_token);
+    async (response: TokenResponse, remember = true) => {
+      await offlineCache.clear();
+      await tokenStore.set(response.access_token, remember);
       setUser(response.user);
       // The sign-in answer has no capabilities: read them (role, verification, features) at once.
       refresh().catch(() => {});
@@ -47,13 +56,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setUnauthorizedHandler(() => void signOut());
-    tokenStore
-      .load()
-      .then((saved) => (saved ? api.me().then(setUser) : undefined))
-      // A token the server refuses is dropped; a network error keeps it for the next launch.
+    (async () => {
+      const saved = await tokenStore.load();
+      if (!saved) {
+        await offlineCache.clear(); // Nobody was remembered: no one's saved screens stay behind.
+        return;
+      }
+      try {
+        await refresh();
+      } catch (e) {
+        // Offline, or the Space is waking up: open with the account saved last time (offline mode).
+        // A token the server refuses (401) signs out through the handler above.
+        if (isUnreachable(e)) setUser((await offlineCache.read<User>(ME))?.data ?? null);
+      }
+    })()
       .catch(() => setUser(null))
       .finally(() => setLoading(false));
-  }, [signOut]);
+  }, [signOut, refresh]);
 
   const value = useMemo(
     () => ({ user, loading, signIn, signOut, signOutEverywhere, refresh, can }),

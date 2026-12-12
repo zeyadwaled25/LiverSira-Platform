@@ -21,10 +21,11 @@ from liversira_api.services import ModelService, Models
 
 log = logging.getLogger(__name__)
 REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
-# The Hugging Face Space shows the app inside a frame on huggingface.co.
+# The Hugging Face Space shows the app inside a frame on huggingface.co. connect-src allows blob: because
+# the phone app's web version (/app) reads the photo it was given (a blob: URL) to upload it.
 FRAME_ANCESTORS = "'self' https://huggingface.co https://*.hf.space"
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; "
-       "media-src 'self' blob:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'self'; "
+       "media-src 'self' blob:; connect-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; "
        f"form-action 'self'; frame-ancestors {FRAME_ANCESTORS}")
 DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
 
@@ -117,16 +118,25 @@ def create_app(settings: Settings | None = None, models: Models | None = None) -
     return app
 
 
+# The phone app's web version (mobile/, built by Expo) sits in this folder of the web app, so an iPhone
+# can open it in Safari and add it to the home screen. Its routes fall back to its own index.html.
+PHONE_APP = "app"
+# Built files whose names carry a content hash: Vite's assets/, and Expo's _expo/ and assets/ under /app.
+IMMUTABLE = ("assets/", f"{PHONE_APP}/_expo/", f"{PHONE_APP}/assets/")
+
+
 def serve_web_app(app: FastAPI, static_dir: Path) -> None:
     """Serve the built web app (``frontend/dist``) next to the API, from the same origin.
 
     Files that exist are sent as they are; any other path gets ``index.html``, so the web app's own
-    routes (``/cases/12``, ``/history``) work on reload. Registered last: the API routes match first.
+    routes (``/cases/12``, ``/history``) work on reload. Under ``/app`` (the phone app, when it was
+    built into ``app/``) the fallback is ``app/index.html``. Registered last: the API routes match first.
     """
     root = static_dir.resolve()
     index = root / "index.html"
     if not index.is_file():
         raise RuntimeError(f"LIVERSIRA_STATIC_DIR has no index.html: {root} (run `npm run build` in frontend/)")
+    phone_index = root / PHONE_APP / "index.html"
 
     @app.get("/{path:path}", include_in_schema=False)
     def web_app(path: str) -> FileResponse:
@@ -134,9 +144,10 @@ def serve_web_app(app: FastAPI, static_dir: Path) -> None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Not Found")
         file = (root / path).resolve()
         if path and file.is_relative_to(root) and file.is_file():
-            # Vite puts a content hash in every file name under assets/, so those never change.
-            cache = "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"
+            cache = "public, max-age=31536000, immutable" if path.startswith(IMMUTABLE) else "no-cache"
             return FileResponse(file, headers={"Cache-Control": cache})
+        if (path == PHONE_APP or path.startswith(f"{PHONE_APP}/")) and phone_index.is_file():
+            return FileResponse(phone_index, headers={"Cache-Control": "no-cache"})
         return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
 

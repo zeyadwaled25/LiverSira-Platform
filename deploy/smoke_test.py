@@ -92,6 +92,10 @@ def main() -> None:
     for path in ("/", "/history"):
         status, body, _ = c.request("GET", path)
         check(status == 200 and 'id="root"' in str(body), f"web app at {path}", status)
+    # The phone app's web version, added to an iPhone's home screen (mobile/, `npm run build:web`).
+    for path in ("/app/", "/app/doctor/history"):
+        status, body, _ = c.request("GET", path)
+        check(status == 200 and "/app/manifest.webmanifest" in str(body), f"phone app at {path}", status)
 
     email = f"smoke-{secrets.token_hex(4)}@example.com"
     password = "Smoke" + secrets.token_hex(6) + "1"

@@ -9,4 +9,5 @@
 **/*.db
 .env
 frontend/dist
+mobile/dist
 ml/notebooks

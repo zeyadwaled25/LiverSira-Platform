@@ -45,6 +45,16 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci && npm run build
         working-directory: frontend
+      # The phone app's web version, served at /app (an iPhone adds it to the home screen).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci && npm run build:web
+        working-directory: mobile
+        env:
+          EXPO_NO_TELEMETRY: "1"
       # The report pipeline's model files (gitignored in LiverSira-AI): assets of a release here.
       # Without that release the Space runs without report analysis, as before.
       - run: |

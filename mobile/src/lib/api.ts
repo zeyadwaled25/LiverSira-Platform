@@ -52,14 +52,16 @@ export class ApiError extends Error {
   }
 }
 
-// The token is read from the secure store once at start-up and kept in memory.
+// The token is read from the secure store once at start-up and kept in memory. Without "Remember me"
+// it stays in memory only, so closing the app signs out.
 let token: string | null = null;
 export const tokenStore = {
   get: () => token,
   load: async () => (token = await storage.get(TOKEN_KEY)),
-  set: async (value: string) => {
+  set: async (value: string, remember = true) => {
     token = value;
-    await storage.set(TOKEN_KEY, value);
+    if (remember) await storage.set(TOKEN_KEY, value);
+    else await storage.remove(TOKEN_KEY);
   },
   clear: async () => {
     token = null;
@@ -100,7 +102,9 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(`${API_URL}${path}`, { ...init, headers });
-  } catch {
+  } catch (e) {
+    // Kept in development logs: a failure before the request is sent looks the same to the user.
+    if (__DEV__) console.warn(`${init.method ?? "GET"} ${path} failed`, e);
     throw new ApiError(0, errorMessage(0, null));
   }
   if (!response.ok) {
@@ -125,13 +129,20 @@ function queryString(params: Record<string, string | number | boolean | undefine
   return query.toString();
 }
 
-/** React Native uploads a file from its uri; the web preview needs the bytes as a Blob. */
-async function appendImage(form: FormData, image: PickedImage) {
+/**
+ * The image as a FormData part. Expo's fetch (the app's global fetch since SDK 52) cannot send
+ * React Native's `{ uri, name, type }` parts: it throws before any request, which looked like
+ * "Cannot reach the server". It sends any part that has `bytes()`, so the file is read from its uri
+ * with expo-file-system, keeping the name and type the picker gave. The web preview sends a File.
+ */
+export async function appendImage(form: FormData, image: PickedImage) {
   if (Platform.OS === "web") {
     const blob = await (await fetch(image.uri)).blob();
     form.append("image", new File([blob], image.name, { type: image.type }));
   } else {
-    form.append("image", { uri: image.uri, name: image.name, type: image.type } as unknown as Blob);
+    const file = new FsFile(image.uri);
+    const part = { name: image.name, type: image.type, bytes: () => file.bytes() };
+    form.append("image", part as unknown as Blob);
   }
 }
 
@@ -156,16 +167,23 @@ export async function caseImageFile(id: number, name: string): Promise<PickedIma
 }
 
 export const api = {
-  register: (email: string, full_name: string, password: string, role: "DOCTOR" | "PATIENT" = "DOCTOR") =>
+  /** With `remember`, the server gives a token that lasts days ("Remember me on this phone"). */
+  register: (
+    email: string,
+    full_name: string,
+    password: string,
+    role: "DOCTOR" | "PATIENT" = "DOCTOR",
+    remember = false,
+  ) =>
     request<TokenResponse>("/api/auth/register", {
       method: "POST",
-      body: JSON.stringify({ email, full_name, password, role }),
+      body: JSON.stringify({ email, full_name, password, role, remember }),
     }),
   /** With a role, the server refuses an account of another type (403, code "wrong_role"). */
-  login: (email: string, password: string, role?: Role) =>
+  login: (email: string, password: string, role?: Role, remember = false) =>
     request<TokenResponse>("/api/auth/login", {
       method: "POST",
-      body: JSON.stringify(role ? { email, password, role } : { email, password }),
+      body: JSON.stringify(role ? { email, password, role, remember } : { email, password, remember }),
     }),
   me: () => request<User>("/api/auth/me"),
   logout: () => request<void>("/api/auth/logout", { method: "POST" }),

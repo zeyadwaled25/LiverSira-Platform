@@ -31,6 +31,10 @@ export const mobileEn = {
   "m.patientNone": "None",
   "m.pullToRefresh": "Pull down to refresh.",
   "m.back": "Back",
+  "m.savedCopy": "You are offline. This is the copy saved {time}. Pull down to try again.",
+  "m.remember": "Remember me on this phone",
+  "m.installIphone": "On iPhone: tap Share, then \u201cAdd to Home Screen\u201d to open LiverSira like an app.",
+  "m.rememberHint": "Stays signed in for 30 days. Leave it off on a shared phone.",
   "m.examined": "Examination: {date}",
   "m.published": "Report shared: {date}",
 };
@@ -68,6 +72,10 @@ export const mobileAr: Record<MobileKey, string> = {
   "m.patientNone": "بدون",
   "m.pullToRefresh": "اسحب لأسفل للتحديث.",
   "m.back": "رجوع",
+  "m.savedCopy": "أنت غير متصل. هذه النسخة المحفوظة {time}. اسحب الشاشة لأسفل للمحاولة مرة أخرى.",
+  "m.remember": "تذكّرني على هذا الهاتف",
+  "m.installIphone": "على الآيفون: اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية» لتفتح LiverSira كتطبيق.",
+  "m.rememberHint": "يبقى الدخول مفعّلًا لمدة 30 يومًا. اتركه غير محدد على هاتف مشترك.",
   "m.examined": "الفحص: {date}",
   "m.published": "مشاركة التقرير: {date}",
 };

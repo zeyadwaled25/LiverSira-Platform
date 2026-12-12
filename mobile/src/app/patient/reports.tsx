@@ -5,15 +5,17 @@ import { api } from "../../lib/api";
 import { useI18n } from "../../lib/i18n";
 import { colors, radius, space } from "../../lib/theme";
 import { useLoad } from "../../lib/useLoad";
+import { OfflineNote } from "../../components/OfflineNote";
 
 /** The patient's examinations: a neutral status, and the report once their doctor publishes it. The
  * patient never sees the AI results or the review flags (the server sends an allowlist). */
 export default function MyExaminations() {
   const { t, dateTime, rtl } = useI18n();
-  const { data: exams, error, refreshing, refresh } = useLoad(() => api.myExaminations());
+  const { data: exams, savedAt, error, refreshing, refresh } = useLoad(() => api.myExaminations(), [], "exams");
   return (
     <Screen refreshing={refreshing} onRefresh={refresh}>
       {error ? <Banner tone="flag">{error}</Banner> : null}
+      <OfflineNote savedAt={savedAt} />
       {!exams && !error && <SkeletonCard />}
       {exams && exams.length === 0 && <Muted>{t("care.noExaminations")}</Muted>}
       {exams?.map((exam) => {

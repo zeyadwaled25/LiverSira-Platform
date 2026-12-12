@@ -128,6 +128,26 @@ def test_protected_routes_need_a_valid_token(client, token):
     assert client.get("/api/auth/me", headers=headers).status_code == 401
 
 
+def test_remember_me_makes_a_longer_token_that_sign_out_everywhere_still_ends(client):
+    signup(client)
+    short = client.post("/api/auth/login", json={"email": "dana@example.com", "password": PASSWORD}).json()
+    assert short["expires_in"] == 12 * 60 * 60
+    long = client.post("/api/auth/login", json={"email": "dana@example.com", "password": PASSWORD,
+                                                "remember": True}).json()
+    assert long["expires_in"] == 30 * 24 * 60 * 60
+    headers = {"Authorization": f"Bearer {long['access_token']}"}
+    assert client.get("/api/auth/me", headers=headers).status_code == 200
+    assert client.post("/api/auth/logout", headers=headers).status_code == 204
+    assert client.get("/api/auth/me", headers=headers).status_code == 401
+    r = client.post("/api/auth/register", json={"email": "sam@example.com", "full_name": "Sam", "password": PASSWORD,
+                                                "remember": True})
+    assert r.json()["expires_in"] == 30 * 24 * 60 * 60
+    off = make_client(remember_days=0)
+    signup(off)
+    r = off.post("/api/auth/login", json={"email": "dana@example.com", "password": PASSWORD, "remember": True})
+    assert r.json()["expires_in"] == 12 * 60 * 60
+
+
 def test_token_round_trip():
     token, seconds = create_token(7, SECRET, 10)
     assert read_token(token, SECRET) == 7 and seconds == 600

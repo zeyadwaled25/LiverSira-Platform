@@ -30,6 +30,8 @@ class Settings:
     jwt_secret: str = ""
     jwt_algorithm: str = "HS256"
     token_minutes: int = 60 * 12
+    # "Remember me" on a sign-in: the token lasts this many days instead (0 turns it off).
+    remember_days: int = 30
     cors_origins: list[str] = field(default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"])
     max_upload_mb: float = 10.0
     max_report_chars: int = 20_000
@@ -87,6 +89,7 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         database_url=env.get("LIVERSIRA_DATABASE_URL", defaults.database_url),
         jwt_secret=secret,
         token_minutes=int(env.get("LIVERSIRA_TOKEN_MINUTES", defaults.token_minutes)),
+        remember_days=int(env.get("LIVERSIRA_REMEMBER_DAYS", defaults.remember_days)),
         cors_origins=_list(env["LIVERSIRA_CORS_ORIGINS"]) if "LIVERSIRA_CORS_ORIGINS" in env else defaults.cors_origins,
         max_upload_mb=float(env.get("LIVERSIRA_MAX_UPLOAD_MB", defaults.max_upload_mb)),
         max_report_chars=int(env.get("LIVERSIRA_MAX_REPORT_CHARS", defaults.max_report_chars)),

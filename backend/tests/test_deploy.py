@@ -185,6 +185,10 @@ def web_client(tmp_path):
     (dist / "index.html").write_text("<!doctype html><title>LiverSira</title>")
     (dist / "assets" / "app-1234.js").write_text("console.log(1)")
     (dist / "favicon.svg").write_text("<svg/>")
+    (dist / "app" / "_expo" / "static" / "js").mkdir(parents=True)
+    (dist / "app" / "index.html").write_text("<!doctype html><title>Phone app</title>")
+    (dist / "app" / "_expo" / "static" / "js" / "entry-ab12.js").write_text("console.log(2)")
+    (dist / "app" / "manifest.webmanifest").write_text('{"name": "LiverSira AI"}')
     (tmp_path / "secret.txt").write_text("outside")
     settings = Settings(database_url="sqlite://", jwt_secret=SECRET, static_dir=dist)
     return TestClient(create_app(settings, models=object()))
@@ -204,6 +208,17 @@ def test_web_app_routes_get_index_html(web_client):
     for path in ("/history", "/cases/12", "/about"):
         r = web_client.get(path)
         assert r.status_code == 200 and "LiverSira" in r.text
+
+
+def test_phone_app_is_served_under_app_with_its_own_routes(web_client):
+    # The phone app's web version, added to an iPhone's home screen from Safari.
+    for path in ("/app", "/app/", "/app/doctor/history", "/app/case/12"):
+        r = web_client.get(path)
+        assert r.status_code == 200 and "Phone app" in r.text and r.headers["cache-control"] == "no-cache"
+    bundle = web_client.get("/app/_expo/static/js/entry-ab12.js")
+    assert bundle.text == "console.log(2)" and "immutable" in bundle.headers["cache-control"]
+    assert web_client.get("/app/manifest.webmanifest").json() == {"name": "LiverSira AI"}
+    assert "LiverSira</title>" in web_client.get("/application").text  # only the /app folder, not a prefix
 
 
 def test_unknown_api_paths_stay_404_and_files_outside_dist_are_not_served(web_client):

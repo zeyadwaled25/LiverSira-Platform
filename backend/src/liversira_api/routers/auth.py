@@ -29,8 +29,11 @@ _DUMMY_HASH = hash_password("not-a-real-password-1")
 TOO_MANY = "Too many attempts. Wait a minute and try again."
 
 
-def _token(user: User, settings) -> TokenOut:
-    token, seconds = create_token(user.id, settings.jwt_secret, settings.token_minutes, settings.jwt_algorithm,
+def _token(user: User, settings, remember: bool = False) -> TokenOut:
+    """A token for ``user``. "Remember me" makes it last days instead of hours; signing out everywhere
+    (``/logout``) still ends it at once, as it does every other token of the account."""
+    minutes = settings.remember_days * 24 * 60 if remember and settings.remember_days > 0 else settings.token_minutes
+    token, seconds = create_token(user.id, settings.jwt_secret, minutes, settings.jwt_algorithm,
                                   version=user.token_version)
     return TokenOut(access_token=token, expires_in=seconds, user=UserOut.model_validate(user))
 
@@ -105,7 +108,7 @@ def register(body: RegisterRequest, request: Request, db: DbDep, settings: Setti
                  details={"role": body.role})
     db.commit()
     db.refresh(user)
-    return _token(user, settings)
+    return _token(user, settings, body.remember)
 
 
 @router.post("/login", response_model=TokenOut,
@@ -113,7 +116,7 @@ def register(body: RegisterRequest, request: Request, db: DbDep, settings: Setti
                         429: {"description": "Too many attempts"}})
 def login(body: LoginRequest, request: Request, db: DbDep, settings: SettingsDep) -> TokenOut:
     """Sign in with e-mail and password (JSON). Send the token as ``Authorization: Bearer <token>``."""
-    return _token(_authenticate(request, db, body.email, body.password, body.role), settings)
+    return _token(_authenticate(request, db, body.email, body.password, body.role), settings, body.remember)
 
 
 @router.post("/token", response_model=TokenOut, include_in_schema=True)

@@ -7,6 +7,7 @@ import { useAuth } from "../../lib/auth";
 import { useI18n } from "../../lib/i18n";
 import { colors, radius, space } from "../../lib/theme";
 import { useLoad } from "../../lib/useLoad";
+import { OfflineNote } from "../../components/OfflineNote";
 
 type Href = Parameters<typeof router.push>[0];
 
@@ -14,7 +15,7 @@ type Href = Parameters<typeof router.push>[0];
 export default function Dashboard() {
   const { t } = useI18n();
   const { user, refresh: refreshUser } = useAuth();
-  const { data, error, refreshing, refresh } = useLoad(() => api.dashboard());
+  const { data, savedAt, error, refreshing, refresh } = useLoad(() => api.dashboard(), [], "dashboard");
   const phase2 = !!user?.features?.phase2_registry;
   const verified = user?.verification_status === "APPROVED";
   const first = (user?.full_name ?? "").trim().split(/\s+/)[0];
@@ -53,6 +54,7 @@ export default function Dashboard() {
         <Muted>{t("dash.lead")}</Muted>
         <Button variant="primary" icon="upload" title={t("nav.new")} onPress={() => router.navigate("/doctor/new")} />
         {error ? <Banner tone="flag">{`${error} ${t("m.waking")}`}</Banner> : null}
+        <OfflineNote savedAt={savedAt} />
 
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }} accessibilityLabel={t("dash.numbers")}>
           {tiles.map((tile) => (
