@@ -35,6 +35,8 @@ class User(Base):
 
     predictions: Mapped[list["Prediction"]] = relationship(back_populates="user", cascade="all, delete-orphan")
     cases: Mapped[list["Case"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    doctor_profile: Mapped["DoctorProfile | None"] = relationship(back_populates="user", cascade="all, delete-orphan",
+                                                                  uselist=False)
 
 
 class Prediction(Base):
@@ -225,3 +227,58 @@ class AuditEvent(Base):
 @event.listens_for(AuditEvent, "before_delete")
 def _audit_is_append_only(mapper, connection, target) -> None:
     raise ImmutableRecordError("audit events are append-only")
+
+
+class DoctorProfile(Base):
+    """A doctor's professional details and current verification status (baseline §2.2, §4.1, Slice 4).
+
+    The status changes only through ``identity.doctor`` (the state machine), each change recorded in
+    ``doctor_verifications``. Accounts made before Slice 4 have no profile: NOT_SUBMITTED, never
+    verified silently (R-DV-02).
+    """
+
+    __tablename__ = "doctor_profiles"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
+    license_number: Mapped[str] = mapped_column(String(64))
+    license_authority: Mapped[str] = mapped_column(String(120))
+    specialty: Mapped[str] = mapped_column(String(120))
+    institution: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    country: Mapped[str] = mapped_column(String(2), default="EG", server_default="EG")
+    verification_status: Mapped[str] = mapped_column(String(16), default="NOT_SUBMITTED",
+                                                     server_default="NOT_SUBMITTED")
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, onupdate=utcnow)
+
+    user: Mapped[User] = relationship(back_populates="doctor_profile")
+    history: Mapped[list["DoctorVerification"]] = relationship(back_populates="profile", cascade="all, delete-orphan",
+                                                               order_by="DoctorVerification.id")
+
+
+class DoctorVerification(Base):
+    """One change of a doctor's verification status: who, when, why, and the details it was based on.
+
+    Append-only: a decision is never edited, a later one is added.
+    """
+
+    __tablename__ = "doctor_verifications"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("doctor_profiles.id", ondelete="CASCADE"), index=True)
+    from_status: Mapped[str] = mapped_column(String(16))
+    to_status: Mapped[str] = mapped_column(String(16))
+    event: Mapped[str] = mapped_column(String(24))  # submit, approve, reject, revoke, credential_change
+    actor_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    snapshot: Mapped[dict[str, Any] | None] = mapped_column(NullableJSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    profile: Mapped[DoctorProfile] = relationship(back_populates="history")
+
+
+@event.listens_for(DoctorVerification, "before_update")
+def _verification_history_is_append_only(mapper, connection, target) -> None:
+    raise ImmutableRecordError("verification history is append-only")

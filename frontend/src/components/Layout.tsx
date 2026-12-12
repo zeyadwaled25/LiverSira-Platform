@@ -44,10 +44,18 @@ export default function Layout() {
         </NavLink>
         <span className="badge">{t("app.badge")}</span>
         <nav className="nav" aria-label={t("nav.main")}>
-          <NavLink to="/" end>
-            {t("nav.new")}
-          </NavLink>
-          <NavLink to="/history">{t("nav.history")}</NavLink>
+          {/* Links by role are a convenience only; the server checks every request. */}
+          {user?.role === "SYSTEM_ADMIN" ? (
+            <NavLink to="/admin">{t("nav.admin")}</NavLink>
+          ) : (
+            <>
+              <NavLink to="/" end>
+                {t("nav.new")}
+              </NavLink>
+              <NavLink to="/history">{t("nav.history")}</NavLink>
+            </>
+          )}
+          {user?.role === "DOCTOR" && <NavLink to="/verification">{t("nav.verification")}</NavLink>}
           <NavLink to="/about">{t("nav.about")}</NavLink>
           <NavLink to="/account">{t("nav.account")}</NavLink>
         </nav>

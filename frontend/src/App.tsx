@@ -8,6 +8,19 @@ import CaseReviewPage from "./pages/CaseReviewPage";
 import HistoryPage from "./pages/HistoryPage";
 import AboutPage from "./pages/AboutPage";
 import AccountPage from "./pages/AccountPage";
+import AdminPage from "./pages/AdminPage";
+import VerificationPage from "./pages/VerificationPage";
+
+/** UX only: the server checks the role on every request. A SYSTEM_ADMIN has no case screens. */
+function Home() {
+  const { user } = useAuth();
+  return user?.role === "SYSTEM_ADMIN" ? <Navigate to="/admin" replace /> : <NewCasePage />;
+}
+
+function RequireRole({ role, children }: { role: string; children: ReactNode }) {
+  const { user } = useAuth();
+  return user?.role === role ? <>{children}</> : <Navigate to="/" replace />;
+}
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
@@ -29,11 +42,27 @@ export default function App() {
           </RequireAuth>
         }
       >
-        <Route path="/" element={<NewCasePage />} />
+        <Route path="/" element={<Home />} />
         <Route path="/cases/:id" element={<CaseReviewPage />} />
         <Route path="/history" element={<HistoryPage />} />
         <Route path="/about" element={<AboutPage />} />
         <Route path="/account" element={<AccountPage />} />
+        <Route
+          path="/verification"
+          element={
+            <RequireRole role="DOCTOR">
+              <VerificationPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/admin"
+          element={
+            <RequireRole role="SYSTEM_ADMIN">
+              <AdminPage />
+            </RequireRole>
+          }
+        />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

@@ -63,6 +63,11 @@ routes need `Authorization: Bearer <token>`, and each user sees only their own c
 | GET | `/api/capabilities` | The server's feature flags and the signed-in actor's capabilities |
 | GET | `/api/admin/users` | SYSTEM_ADMIN: accounts (metadata only): `q`, `role`, `account_status`, `limit`, `offset` |
 | POST | `/api/admin/users/{id}/status` | SYSTEM_ADMIN: `{status: ACTIVE\|SUSPENDED\|DISABLED, reason}`. Suspending ends the account's sessions; an admin cannot change their own |
+| GET | `/api/doctor/profile` | DOCTOR: the professional profile, verification status and history (NOT_SUBMITTED when there is none) |
+| PUT | `/api/doctor/profile` | DOCTOR: `{license_number, license_authority, specialty, institution?, country?}`. An APPROVED doctor who changes licence or specialty goes back to PENDING (`LIVERSIRA_REVERIFY_ON_CREDENTIAL_CHANGE`) |
+| POST | `/api/doctor/profile/submit` | DOCTOR: ask for verification (NOT_SUBMITTED, REJECTED or REVOKED → PENDING) |
+| GET | `/api/admin/verifications` | SYSTEM_ADMIN: profiles by `status` (default PENDING) |
+| POST | `/api/admin/verifications/{user_id}/decision` | SYSTEM_ADMIN: `{decision: approve\|reject\|revoke, reason}`; never about their own account |
 | GET | `/api/admin/audit` | SYSTEM_ADMIN: the audit trail, newest first: `action`, `actor_user_id`, `target_type`, `target_id` |
 | GET | `/api/auth/me/export` | A zip of the user's own data: account, cases (review content, report, inference records, image) and legacy predictions |
 | DELETE | `/api/auth/me` | `{password}` → 204. Deletes the account with all its cases, images, reports, records and predictions. 401 on a wrong password |
@@ -103,6 +108,15 @@ retention deletions and every admin and verification decision, with the request'
 salted hash of the client address. It never holds report text, images, names or model outputs.
 Responses carry a Content-Security-Policy (frames only from Hugging Face), `nosniff`, `no-referrer`
 and, in production, HSTS.
+
+## Doctor verification (audit Slice 4)
+
+`doctor_profiles` holds the licence, issuer, specialty and institution with the current status;
+`doctor_verifications` is the append-only history (who, when, why, and a snapshot of the details).
+The state machine is in `identity/doctor.py`: NOT_SUBMITTED → PENDING → APPROVED or REJECTED;
+APPROVED → REVOKED, or back to PENDING on a credential change; REJECTED and REVOKED can be resubmitted.
+Unverified doctors keep their private research cases; anything about a patient needs APPROVED. Accounts
+made before Slice 4 are NOT_SUBMITTED. Verifying real doctors waits for decision D-02 (who verifies).
 
 ## Inference records (audit Slice 1)
 

@@ -213,6 +213,62 @@ export interface ModelInfo {
   validation_status?: string | null;
 }
 
+export interface DoctorProfile {
+  user_id: number;
+  license_number: string | null;
+  license_authority: string | null;
+  specialty: string | null;
+  institution: string | null;
+  country: string | null;
+  verification_status: "NOT_SUBMITTED" | "PENDING" | "APPROVED" | "REJECTED" | "REVOKED";
+  submitted_at: string | null;
+  decided_at: string | null;
+  history: {
+    from_status: string;
+    to_status: string;
+    event: string;
+    actor_user_id: number | null;
+    reason: string | null;
+    created_at: string;
+  }[];
+}
+
+export interface ProfileInput {
+  license_number: string;
+  license_authority: string;
+  specialty: string;
+  institution?: string | null;
+}
+
+export interface QueueItem extends DoctorProfile {
+  full_name: string;
+  email: string;
+}
+
+export interface Account {
+  id: number;
+  email: string;
+  full_name: string;
+  role: Role;
+  account_status: string;
+  verification_status: string;
+  created_at: string;
+  last_login_at: string | null;
+}
+
+export interface AuditEvent {
+  id: number;
+  occurred_at: string;
+  actor_user_id: number | null;
+  actor_role: string | null;
+  action: string;
+  target_type: string | null;
+  target_id: string | null;
+  outcome: string;
+  correlation_id: string | null;
+  details: Record<string, unknown> | null;
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -313,6 +369,22 @@ export const api = {
   getCase: (id: number) => request<Case>(`/api/cases/${id}`),
   caseImage: async (id: number) => (await send(`/api/cases/${id}/image`)).blob(),
   removeCase: (id: number) => request<void>(`/api/cases/${id}`, { method: "DELETE" }),
+  doctorProfile: () => request<DoctorProfile>("/api/doctor/profile"),
+  saveDoctorProfile: (profile: ProfileInput) =>
+    request<DoctorProfile>("/api/doctor/profile", { method: "PUT", body: JSON.stringify(profile) }),
+  submitDoctorProfile: () => request<DoctorProfile>("/api/doctor/profile/submit", { method: "POST" }),
+  verificationQueue: (status = "PENDING") =>
+    request<{ items: QueueItem[]; total: number }>(`/api/admin/verifications?${queryString({ status })}`),
+  decideVerification: (userId: number, decision: "approve" | "reject" | "revoke", reason: string) =>
+    request<DoctorProfile>(`/api/admin/verifications/${userId}/decision`, {
+      method: "POST",
+      body: JSON.stringify({ decision, reason }),
+    }),
+  accounts: (q = "") => request<{ items: Account[]; total: number }>(`/api/admin/users?${queryString({ q })}`),
+  setAccountStatus: (userId: number, status: string, reason: string) =>
+    request<Account>(`/api/admin/users/${userId}/status`, { method: "POST", body: JSON.stringify({ status, reason }) }),
+  auditTrail: (action = "") =>
+    request<{ items: AuditEvent[]; total: number }>(`/api/admin/audit?${queryString({ action, limit: 100 })}`),
   exportMe: async () => (await send("/api/auth/me/export")).blob(),
   deleteMe: (password: string) =>
     request<void>("/api/auth/me", { method: "DELETE", body: JSON.stringify({ password }) }),
