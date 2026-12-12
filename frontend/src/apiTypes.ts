@@ -1,0 +1,411 @@
+// The API's request and response shapes. Shared with the mobile app
+// (mobile/scripts/sync-shared.mjs copies this file): types only.
+
+export type Role = "DOCTOR" | "COORDINATOR" | "PATIENT" | "SYSTEM_ADMIN";
+
+export interface User {
+  id: number;
+  email: string;
+  full_name: string;
+  created_at: string;
+  role?: Role;
+  account_status?: string;
+  /** Only from /api/auth/me. The web app uses them to show screens; the server checks every request. */
+  verification_status?: string;
+  capabilities?: string[];
+  features?: Record<string, boolean>;
+}
+
+export interface TokenResponse {
+  access_token: string;
+  token_type: "bearer";
+  expires_in: number;
+  user: User;
+}
+
+export interface ImageResult {
+  status: "ok" | "rejected";
+  decision: "HCC" | "Hemangioma" | null;
+  p_hcc: number | null;
+  threshold: number;
+  colored_fraction: number;
+  warning: string | null;
+  note: string;
+  explanation: string[];
+  caveats: string[];
+  model: string;
+}
+
+export interface FieldResult {
+  field: "presence" | "count" | "segments" | "attenuation" | "diameter_cm";
+  status: "extracted" | "abstained" | "not_ready";
+  system?: string | null;
+  source?: string | null;
+  value?: string | number | boolean | number[] | null;
+  score?: number | null;
+  reason?: string | null;
+}
+
+export interface EvidenceSpan {
+  target_field: string;
+  text: string;
+  start: number;
+  end: number;
+  original_start: number | null;
+  original_end: number | null;
+}
+
+export interface ReviewFlag {
+  code: string;
+  detail: string;
+  severity: "critical" | "review" | "info";
+}
+
+export interface ReportResult {
+  status: "ok";
+  liver_text: string;
+  liver_described: boolean | null;
+  has_lesion: boolean;
+  presence_score: number | null;
+  lesion_count: string | null;
+  count_reason: string | null;
+  count_source: string | null;
+  fields: FieldResult[];
+  evidence_spans: EvidenceSpan[];
+  review_flags: ReviewFlag[];
+  needs_review: boolean;
+  lesion_statement?: { stated: boolean | null; reason: string | null };
+  explanation: string[];
+  caveats: string[];
+  model: string;
+}
+
+export interface Quote {
+  text: string;
+  start: number | null;
+  end: number | null;
+}
+
+export interface LesionMentioned {
+  state: "stated_absent" | "unclear" | "not_mentioned" | "inferred";
+  value: string;
+  quote: Quote | null;
+  source: string;
+  detail?: string;
+}
+
+export interface LesionCount {
+  state: "value" | "estimated" | "not_stated" | "not_shown";
+  value: string | null;
+  quote: Quote | null;
+  label: string;
+  detail?: string;
+}
+
+export type CaseField = "lesion_mentioned" | "lesion_count" | "report" | "image";
+
+export interface CaseFlag {
+  code: string;
+  field: CaseField;
+  field_name: string;
+  message: string;
+  pipeline_code: string | null;
+}
+
+export interface CaseImage {
+  status: "ok" | "rejected";
+  label: "HCC-like" | "hemangioma-like" | null;
+  message: string;
+  note: string | null;
+  model_details: string;
+  input_name: string | null;
+  result: ImageResult;
+}
+
+export type CaseReport =
+  | {
+      status: "ok";
+      text: string;
+      fields_shown: boolean;
+      lesion_mentioned: LesionMentioned | null;
+      lesion_count: LesionCount | null;
+      pipeline_flags: ReviewFlag[];
+      model_details: string;
+      result: ReportResult;
+    }
+  | { status: "unavailable"; text: string; detail: string };
+
+export interface InferenceSummary {
+  id: string;
+  kind: "cv" | "nlp";
+  status: "succeeded" | "rejected_input" | "failed" | "not_ready" | "abstained";
+  model_version: string | null;
+  provenance_completeness: "complete" | "partial" | "legacy_partial";
+  created_at: string;
+}
+
+export interface Case {
+  id: number;
+  created_at: string;
+  same_exam: boolean;
+  compared: boolean;
+  image: CaseImage;
+  report: CaseReport | null;
+  flags: CaseFlag[];
+  notes: Partial<Record<CaseField, string>>;
+  liver_confirmed?: boolean | null;
+  data_attestation?: string | null;
+  /** What the server removed from the report automatically (null on older cases). */
+  deidentification?: {
+    version: string;
+    removed: Record<string, number>;
+    image_metadata_stripped: boolean;
+    image_burned_in_text?: "not_checked";
+  } | null;
+  /** What "same examination" rests on: the uploader's statement; the system never verifies it. */
+  same_exam_basis?: { same_exam: boolean; source: "uploader_statement"; verified_by_system: false } | null;
+  visibility_state?: string;
+  case_type?: string;
+  review_state?: string;
+  inferences?: InferenceSummary[];
+  /** Phase 2: the patient this examination is for (null for a private research case). */
+  patient_id?: number | null;
+  doctor_user_id?: number;
+  doctor_name?: string | null;
+}
+
+export type CheckId = "file" | "resolution" | "colour" | "sharpness" | "exposure" | "layout" | "liver";
+
+export interface ImageCheck {
+  id: CheckId;
+  status: "pass" | "warn" | "fail" | "manual";
+  heuristic: boolean;
+  value: number | null;
+  message: string;
+}
+
+export interface ImageValidation {
+  ok: boolean;
+  checks: ImageCheck[];
+  width: number | null;
+  height: number | null;
+  format: string | null;
+}
+
+export interface CaseSummary {
+  id: number;
+  created_at: string;
+  image_name: string;
+  image_status: "ok" | "rejected";
+  image_label: string | null;
+  report_status: "ok" | "unavailable" | null;
+  same_exam: boolean;
+  flag_count: number;
+  flag_fields: string[];
+  expires_at?: string | null;
+  review_state?: string;
+  case_type?: string;
+  patient_id?: number | null;
+  /** The doctor who filed the case; other doctors linked to the patient may only read it. */
+  doctor_user_id?: number;
+  doctor_name?: string | null;
+}
+
+export interface CasePage {
+  items: CaseSummary[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface ModelInfo {
+  name: string;
+  task: string;
+  input: string;
+  loaded: boolean;
+  available: boolean;
+  detail: string | null;
+  kind?: "cv" | "nlp" | null;
+  version?: string | null;
+  version_label?: string | null;
+  validation_status?: string | null;
+}
+
+export interface DoctorProfile {
+  user_id: number;
+  license_number: string | null;
+  license_authority: string | null;
+  specialty: string | null;
+  institution: string | null;
+  country: string | null;
+  verification_status: "NOT_SUBMITTED" | "PENDING" | "APPROVED" | "REJECTED" | "REVOKED";
+  submitted_at: string | null;
+  decided_at: string | null;
+  history: {
+    from_status: string;
+    to_status: string;
+    event: string;
+    actor_user_id: number | null;
+    reason: string | null;
+    created_at: string;
+  }[];
+}
+
+export interface ProfileInput {
+  license_number: string;
+  license_authority: string;
+  specialty: string;
+  institution?: string | null;
+}
+
+export interface QueueItem extends DoctorProfile {
+  full_name: string;
+  email: string;
+}
+
+export interface Account {
+  id: number;
+  email: string;
+  full_name: string;
+  role: Role;
+  account_status: string;
+  verification_status: string;
+  created_at: string;
+  last_login_at: string | null;
+}
+
+export interface AuditEvent {
+  id: number;
+  occurred_at: string;
+  actor_user_id: number | null;
+  actor_role: string | null;
+  action: string;
+  target_type: string | null;
+  target_id: string | null;
+  outcome: string;
+  correlation_id: string | null;
+  details: Record<string, unknown> | null;
+}
+
+export type CareLinkStatus = "INVITED" | "ACTIVE" | "DECLINED" | "CANCELLED" | "EXPIRED" | "ENDED" | "REVOKED";
+
+export interface CareLink {
+  id: number;
+  status: CareLinkStatus;
+  created_at: string;
+  invite_expires_at: string | null;
+  accepted_at: string | null;
+  ended_at: string | null;
+  end_reason: string | null;
+}
+
+export interface Patient {
+  id: number;
+  public_ref: string;
+  display_name: string;
+  birth_year: number | null;
+  sex: string | null;
+  synthetic: boolean;
+  has_account: boolean;
+  consent: "GRANTED" | "WITHDRAWN" | null;
+  access: boolean;
+  link: CareLink;
+}
+
+export interface PatientInput {
+  display_name: string;
+  birth_year?: number | null;
+  sex?: "female" | "male" | "other" | null;
+  synthetic: true;
+}
+
+export interface Invitation {
+  patient: Patient;
+  invite_token: string;
+  invite_expires_at: string;
+}
+
+export interface InvitationPreview {
+  doctor_name: string;
+  patient_display_name: string;
+  invite_expires_at: string;
+  consent_version: string;
+}
+
+export interface MyCareLink extends CareLink {
+  doctor_name: string;
+  doctor_specialty?: string | null;
+  doctor_institution?: string | null;
+  doctor_verified?: boolean;
+}
+
+export interface MyPatient {
+  public_ref: string;
+  display_name: string;
+  birth_year: number | null;
+  sex: string | null;
+}
+
+export interface Dashboard {
+  cases_total: number;
+  cases_this_week: number;
+  cases_flagged: number;
+  cases_to_review: number;
+  patient_cases: number;
+  patients_linked: number;
+  requests_waiting: number;
+  verification_status: string;
+  recent: CaseSummary[];
+}
+
+export interface Consents {
+  current: Record<string, "GRANTED" | "WITHDRAWN" | null>;
+  history: {
+    purpose: string;
+    version: string;
+    status: string;
+    method: string;
+    created_at: string;
+  }[];
+  version: string;
+}
+
+export type NextAction = "none" | "follow_up" | "further_imaging" | "refer" | "discuss";
+export type DecisionKind = "MANUAL_REVIEW" | "NO_FURTHER_ACTION" | "FOLLOW_UP" | "REFER";
+
+export interface ReviewState {
+  case_id: number;
+  review_state: string;
+  flag_codes: string[];
+  reviews: {
+    id: number;
+    reviewer_user_id: number | null;
+    acknowledged_flags: string[];
+    interpretation: string;
+    next_action: NextAction;
+    created_at: string;
+  }[];
+  decisions: {
+    id: number;
+    decided_by_user_id: number | null;
+    kind: DecisionKind;
+    rationale: string;
+    created_at: string;
+  }[];
+  patient_report: {
+    status: "DRAFT" | "PUBLISHED";
+    published_at: string | null;
+    published_revision_no: number | null;
+    revisions: { id: number; revision_no: number; body: string; reason: string | null; created_at: string }[];
+  } | null;
+  publish_blockers: string[];
+}
+
+/** What a patient sees of an examination: never the AI output. */
+export interface Examination {
+  id: number;
+  examined_at: string;
+  status: "IN_PROGRESS" | "REPORT_AVAILABLE";
+  doctor_name: string;
+  report: { body: string; published_at: string; revision_no: number; corrected: boolean } | null;
+}

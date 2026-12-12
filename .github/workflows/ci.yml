@@ -53,6 +53,26 @@ jobs:
       - run: npm run build
       - run: npm test
 
+  # The Android and iPhone app. Its words and API types are copied from frontend/src: check-shared
+  # fails when a copy is stale (run `npm run sync-shared` in mobile/).
+  mobile:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npm run check-shared
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+
   # The deployed image: build it, start it with PostgreSQL, and check it end to end.
   # Without Git LFS here the image model is missing (503), which the smoke test allows.
   docker:
