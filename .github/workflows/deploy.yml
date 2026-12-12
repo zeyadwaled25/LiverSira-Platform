@@ -33,12 +33,12 @@ jobs:
     env:
       REF: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.REF }}
           submodules: true
       - run: git -C ml lfs pull          # the image model's checkpoints
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -46,7 +46,7 @@ jobs:
       - run: npm ci && npm run build
         working-directory: frontend
       # The phone app's web version, served at /app (an iPhone adds it to the home screen).
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -64,7 +64,7 @@ jobs:
           fi
         env:
           GH_TOKEN: ${{ github.token }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install huggingface_hub==2.7.0
