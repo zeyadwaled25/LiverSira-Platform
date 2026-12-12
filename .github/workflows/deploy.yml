@@ -72,3 +72,23 @@ jobs:
         env:
           HF_SPACE: ${{ vars.HF_SPACE }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      # Read-only check of the live Space once it runs the new upload: the API, the web app and the
+      # phone app (/app). Nothing is written to the demo's database. The Space rebuilds after an upload
+      # (several minutes), and the old version may answer meanwhile, so every check is retried.
+      - name: Check the live Space
+        env:
+          HF_SPACE: ${{ vars.HF_SPACE }}
+        run: |
+          url="https://$(echo "$HF_SPACE" | tr '/' '-' | tr '[:upper:]' '[:lower:]').hf.space"
+          echo "Checking $url"
+          live() {
+            curl -fsS --max-time 20 "$url/api/health" | grep -q '"ok"' &&
+            curl -fsS --max-time 20 "$url/" | grep -q 'id="root"' &&
+            curl -fsS --max-time 20 "$url/app/" | grep -q '/app/manifest.webmanifest' &&
+            curl -fsS --max-time 20 "$url/app/manifest.webmanifest" | grep -q '"start_url": "/app/"'
+          }
+          for i in $(seq 1 50); do
+            if live; then echo "API, web app and phone app (/app) answer on $url"; exit 0; fi
+            sleep 30
+          done
+          echo "The Space did not serve the new version within 25 minutes" && exit 1
