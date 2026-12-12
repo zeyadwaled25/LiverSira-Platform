@@ -6,7 +6,8 @@ import FlagBanner, { NotComparedNote } from "../components/FlagBanner";
 import ImageCard from "../components/ImageCard";
 import ReportCard from "../components/ReportCard";
 import ReviewPanel from "../components/ReviewPanel";
-import { useI18n } from "../i18n";
+import { hasKey, useI18n } from "../i18n";
+import { InfoNote } from "../components/FlagBox";
 
 type Tab = "image" | "report";
 
@@ -49,7 +50,7 @@ export default function CaseReviewPage() {
 
   function closeCase() {
     clear();
-    navigate("/");
+    navigate("/new");
   }
 
   // Back to New case with this case's inputs, minus the part the user wants to replace.
@@ -59,7 +60,7 @@ export default function CaseReviewPage() {
     if (keepImage && image) setFile(new File([image], data.image.input_name ?? "image", { type: image.type }));
     setReport(data.report?.text ?? "");
     setSameExam(data.same_exam);
-    navigate("/");
+    navigate("/new");
   }
 
   async function remove() {
@@ -130,6 +131,8 @@ export default function CaseReviewPage() {
       <div className="case-top">
         <FlagBanner data={data} onReveal={reveal} />
         {data.report !== null && !data.same_exam && <NotComparedNote />}
+        {data.same_exam && data.same_exam_basis && <InfoNote>{t("case.sameExamBasis")}</InfoNote>}
+        <DeidentifiedNote data={data} />
       </div>
 
       <div className="case-tabs" role="tablist" aria-label={t("case.parts")}>
@@ -160,5 +163,22 @@ export default function CaseReviewPage() {
 
       <p className="muted small foot-note">{t("case.footNote")}</p>
     </div>
+  );
+}
+
+/** What the server removed from the report automatically, so the doctor knows why "[NAME]" appears. */
+function DeidentifiedNote({ data }: { data: Case }) {
+  const { t } = useI18n();
+  if (!data.deidentification) return null;
+  const removed = Object.entries(data.deidentification.removed ?? {}).filter(([, n]) => n > 0);
+  const parts = removed.map(([kind, n]) => {
+    const key = `deid.${kind}`;
+    return t("deid.item", { n, kind: hasKey(key) ? t(key) : kind });
+  });
+  return (
+    <InfoNote>
+      {removed.length > 0 && <>{t("deid.removed", { items: parts.join(t("deid.sep")) })} </>}
+      {t("deid.burnedIn")}
+    </InfoNote>
   );
 }

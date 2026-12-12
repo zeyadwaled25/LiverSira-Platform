@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError, type Patient } from "../api";
 import { useAuth } from "../auth";
 import { useCaseDraft } from "../caseDraft";
 import { useI18n } from "../i18n";
 import CameraDialog from "../components/CameraDialog";
 import ImageChecks, { type ChecksState } from "../components/ImageChecks";
-import { BlockedIcon, CameraIcon, FileIcon, UploadIcon } from "../components/Icons";
+import { BlockedIcon, CameraIcon, CheckIcon, FileIcon, UploadIcon, WarningIcon, InfoIcon } from "../components/Icons";
 
 const MAX_MB = 10;
 const MAX_REPORT = 20000;
@@ -27,14 +27,16 @@ export default function NewCasePage() {
   const [reportError, setReportError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [checks, setChecks] = useState<ChecksState | null>(null);
-  const [liverConfirmed, setLiverConfirmed] = useState(false);
-  const [deidentified, setDeidentified] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   // Phase 2: a verified doctor may file the examination under a linked (synthetic) patient.
   const { can } = useAuth();
   const canUsePatients = can("patients:invite");
   const [patients, setPatients] = useState<Patient[]>([]);
-  const [patientId, setPatientId] = useState<number | null>(null);
+  const [searchParams] = useSearchParams();
+  const [patientId, setPatientId] = useState<number | null>(() => {
+    const asked = Number(searchParams.get("patient"));
+    return Number.isInteger(asked) && asked > 0 ? asked : null;
+  });
   useEffect(() => {
     if (!canUsePatients) return;
     api
@@ -68,7 +70,6 @@ export default function NewCasePage() {
   const runChecks = useCallback((file: File) => {
     let live = true;
     setChecks({ kind: "running" });
-    setLiverConfirmed(false);
     api
       .validateImage(file)
       .then((result) => live && setChecks({ kind: "done", result }))
@@ -129,31 +130,21 @@ export default function NewCasePage() {
 
   const checksDone = checks?.kind === "done";
   const checksOk = checks?.kind === "done" && checks.result.ok;
-  const canAnalyse = !!draft.file && checksOk && liverConfirmed && deidentified;
+  // The organ check and the removal of identifiers are automatic: nothing to tick before analysing.
+  const canAnalyse = !!draft.file && checksOk;
   const blocker = !draft.file
     ? t("new.needImage")
     : !checksDone
       ? t("new.needChecks")
       : !checksOk
         ? t("new.needFix")
-        : !liverConfirmed
-          ? t("new.needLiver")
-          : !deidentified
-            ? t("new.needDeidentified")
-            : null;
+        : null;
 
   async function analyse() {
     if (!draft.file || !canAnalyse) return;
     setPhase({ kind: "loading" });
     try {
-      const created = await api.createCase(
-        draft.file,
-        draft.report,
-        draft.sameExam,
-        liverConfirmed,
-        deidentified,
-        patientId,
-      );
+      const created = await api.createCase(draft.file, draft.report, draft.sameExam, patientId);
       navigate(`/cases/${created.id}`);
     } catch (err) {
       if (err instanceof ApiError && (err.status === 415 || err.status === 422)) {
@@ -288,14 +279,7 @@ export default function NewCasePage() {
               </div>
             </div>
           )}
-          {draft.file && checks && (
-            <ImageChecks
-              state={checks}
-              liverConfirmed={liverConfirmed}
-              onLiverConfirmed={setLiverConfirmed}
-              onRetry={() => draft.file && runChecks(draft.file)}
-            />
-          )}
+          {draft.file && checks && <ImageChecks state={checks} onRetry={() => draft.file && runChecks(draft.file)} />}
         </section>
 
         <section className="card input-card" aria-labelledby="report-step">
@@ -343,24 +327,26 @@ export default function NewCasePage() {
       </div>
 
       <section className="card action-card">
-        <label className={`check${hasReport ? "" : " disabled"}`}>
-          <input
-            type="checkbox"
-            checked={draft.sameExam && hasReport}
-            disabled={!hasReport}
-            onChange={(e) => setSameExam(e.target.checked)}
-          />
-          <span>
-            <strong>{t("new.sameExam")}</strong>
-            <span className="muted small">{t("new.sameExamHint")}</span>
-          </span>
-        </label>
-        <label className="check">
-          <input type="checkbox" checked={deidentified} onChange={(e) => setDeidentified(e.target.checked)} />
-          <span>
-            <strong>{t("new.deidentified")}</strong>
-          </span>
-        </label>
+        <ul className="auto-list" aria-label={t("auto.title")}>
+          <li>
+            <CheckIcon /> <span>{t("auto.organ")}</span>
+          </li>
+          <li>
+            <CheckIcon /> <span>{t("auto.deid")}</span>
+          </li>
+          <li className="warn">
+            <WarningIcon /> <span>{t("auto.burnedIn")}</span>
+          </li>
+          <li className="info">
+            <InfoIcon />{" "}
+            <span>{hasReport ? (draft.sameExam ? t("auto.sameExam") : t("auto.separate")) : t("auto.noReport")}</span>
+            {hasReport && (
+              <button type="button" className="link-btn small" onClick={() => setSameExam(!draft.sameExam)}>
+                {draft.sameExam ? t("auto.notSame") : t("auto.isSame")}
+              </button>
+            )}
+          </li>
+        </ul>
         {patients.length > 0 && (
           <label className="stack small">
             {t("new.patient")}

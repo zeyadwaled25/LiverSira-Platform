@@ -43,7 +43,7 @@ def review(client, case_id, flags, action="follow_up"):
 
 
 def test_a_private_research_case_can_be_reviewed_without_phase2():
-    app = create_app(Settings(database_url="sqlite://", jwt_secret=SECRET), FakeModels())
+    app = create_app(Settings(database_url="sqlite://", jwt_secret=SECRET, phase2_registry=False), FakeModels())
     doctor = sign_up(app, "doc@example.com")
     case = new_case(doctor).json()
     state = doctor.get(f"/api/cases/{case['id']}/review").json()

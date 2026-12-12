@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import type { ReactNode } from "react";
+import { homeFor } from "./api";
 import { useAuth } from "./auth";
 import Layout from "./components/Layout";
 import AuthPage from "./pages/AuthPage";
@@ -13,18 +14,24 @@ import VerificationPage from "./pages/VerificationPage";
 import PatientsPage from "./pages/PatientsPage";
 import CarePage from "./pages/CarePage";
 import InvitePage from "./pages/InvitePage";
+import DashboardPage from "./pages/DashboardPage";
+import PatientPage from "./pages/PatientPage";
 
-/** UX only: the server checks the role on every request. A SYSTEM_ADMIN and a PATIENT have no case screens. */
+/** UX only: the server checks the role on every request. Each account type starts on its own screen. */
 function Home() {
   const { user } = useAuth();
-  if (user?.role === "SYSTEM_ADMIN") return <Navigate to="/admin" replace />;
-  if (user?.role === "PATIENT") return <Navigate to="/care" replace />;
-  return <NewCasePage />;
+  return <Navigate to={homeFor(user?.role)} replace />;
 }
 
 function RequireRole({ role, children }: { role: string; children: ReactNode }) {
   const { user } = useAuth();
   return user?.role === role ? <>{children}</> : <Navigate to="/" replace />;
+}
+
+/** Once a doctor is verified the request screen is not needed: their details live under Account. */
+function UntilVerified({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  return user?.verification_status === "APPROVED" ? <Navigate to="/account" replace /> : <>{children}</>;
 }
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -49,15 +56,47 @@ export default function App() {
         }
       >
         <Route path="/" element={<Home />} />
-        <Route path="/cases/:id" element={<CaseReviewPage />} />
-        <Route path="/history" element={<HistoryPage />} />
+        <Route
+          path="/dashboard"
+          element={
+            <RequireRole role="DOCTOR">
+              <DashboardPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/new"
+          element={
+            <RequireRole role="DOCTOR">
+              <NewCasePage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/cases/:id"
+          element={
+            <RequireRole role="DOCTOR">
+              <CaseReviewPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/history"
+          element={
+            <RequireRole role="DOCTOR">
+              <HistoryPage />
+            </RequireRole>
+          }
+        />
         <Route path="/about" element={<AboutPage />} />
         <Route path="/account" element={<AccountPage />} />
         <Route
           path="/verification"
           element={
             <RequireRole role="DOCTOR">
-              <VerificationPage />
+              <UntilVerified>
+                <VerificationPage />
+              </UntilVerified>
             </RequireRole>
           }
         />
@@ -66,6 +105,14 @@ export default function App() {
           element={
             <RequireRole role="DOCTOR">
               <PatientsPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/patients/:id"
+          element={
+            <RequireRole role="DOCTOR">
+              <PatientPage />
             </RequireRole>
           }
         />

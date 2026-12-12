@@ -13,8 +13,9 @@ from sqlalchemy import func, select
 from liversira_api import audit
 from liversira_api.deps import ActorDep, DbDep, SettingsDep, UserDep
 from liversira_api.identity import actor_of
-from liversira_api.models import Case, Prediction, User
-from liversira_api.policies import ACTIVE, DOCTOR
+from liversira_api.identity.patients import new_public_ref
+from liversira_api.models import Case, PatientProfile, Prediction, User
+from liversira_api.policies import ACTIVE, DOCTOR, PATIENT, SYSTEM_ADMIN
 from liversira_api.policies.capabilities import capabilities, feature_flags
 from liversira_api.schemas import DeleteAccountRequest, LoginRequest, MeOut, RegisterRequest, TokenOut, UserOut
 from liversira_api.security import create_token, hash_password, verify_password
@@ -45,7 +46,10 @@ def _limit(request: Request, db, route: str) -> None:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOO_MANY, headers={"Retry-After": str(int(wait))})
 
 
-def _authenticate(request: Request, db, email: str, password: str) -> User:
+ROLE_NAMES = {DOCTOR: "doctor", PATIENT: "patient", SYSTEM_ADMIN: "administrator"}
+
+
+def _authenticate(request: Request, db, email: str, password: str, role: str | None = None) -> User:
     _limit(request, db, "login")
     user = db.scalar(select(User).where(func.lower(User.email) == email.lower()))
     ok = verify_password(password, user.password_hash if user else _DUMMY_HASH)
@@ -58,6 +62,14 @@ def _authenticate(request: Request, db, email: str, password: str) -> User:
         audit.record(db, "auth.login", actor=user, outcome=audit.DENIED, request=request,
                      details={"reason": "account_" + user.account_status.lower()}, commit=True)
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This account is suspended")
+    if role is not None and user.primary_role != role:
+        # Checked after the password, so it tells nothing to someone who does not know it.
+        audit.record(db, "auth.login", actor=user, outcome=audit.DENIED, request=request,
+                     details={"reason": "wrong_role", "chosen": role}, commit=True)
+        actual = ROLE_NAMES.get(user.primary_role, user.primary_role.lower())
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "wrong_role", "role": user.primary_role,
+            "message": f"This is a {actual} account. Choose “{actual.capitalize()}” to sign in."})
     user.last_login_at = datetime.now(timezone.utc)
     audit.record(db, "auth.login", actor=user, request=request)
     db.commit()
@@ -68,21 +80,29 @@ def _authenticate(request: Request, db, email: str, password: str) -> User:
              responses={409: {"description": "E-mail already registered"}, 403: {"description": "Sign-up closed"},
                         429: {"description": "Too many attempts"}})
 def register(body: RegisterRequest, request: Request, db: DbDep, settings: SettingsDep) -> TokenOut:
-    """Create a DOCTOR account and sign in. No other role can be chosen here: SYSTEM_ADMIN is
-    provisioned out of band and patients join by a doctor's invitation. 403 when sign-up is closed
-    (``LIVERSIRA_REGISTRATION_OPEN``). The doctor's verification starts as NOT_SUBMITTED."""
+    """Create a DOCTOR (default) or PATIENT account and sign in. SYSTEM_ADMIN is provisioned out of
+    band. 403 when sign-up is closed (``LIVERSIRA_REGISTRATION_OPEN``), or for a patient when the
+    patient features are off (``LIVERSIRA_PHASE2_REGISTRY``). A doctor's verification starts as
+    NOT_SUBMITTED; a patient gets an empty patient record that doctors can then ask to link to."""
     if not settings.registration_open:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Sign-up is closed on this server. Ask the team for an account.")
+    if body.role == PATIENT and not settings.phase2_registry:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Patient accounts are not enabled on this server.")
     _limit(request, db, "register")
     email = body.email.lower()
     if db.scalar(select(User).where(func.lower(User.email) == email)):
         raise HTTPException(status.HTTP_409_CONFLICT, "An account with this e-mail already exists")
     user = User(email=email, full_name=body.full_name, password_hash=hash_password(body.password),
-                primary_role=DOCTOR, account_status=ACTIVE, token_version=0,
+                primary_role=body.role, account_status=ACTIVE, token_version=0,
                 last_login_at=datetime.now(timezone.utc))
     db.add(user)
     db.flush()
-    audit.record(db, "auth.register", actor=user, target_type="user", target_id=user.id, request=request)
+    if body.role == PATIENT:
+        # Demo data only while Phase 2 is gated: the record is marked synthetic (D-01, D-04).
+        db.add(PatientProfile(public_ref=new_public_ref(db), user_id=user.id, display_name=body.full_name,
+                              synthetic=True, created_by_user_id=user.id))
+    audit.record(db, "auth.register", actor=user, target_type="user", target_id=user.id, request=request,
+                 details={"role": body.role})
     db.commit()
     db.refresh(user)
     return _token(user, settings)
@@ -93,7 +113,7 @@ def register(body: RegisterRequest, request: Request, db: DbDep, settings: Setti
                         429: {"description": "Too many attempts"}})
 def login(body: LoginRequest, request: Request, db: DbDep, settings: SettingsDep) -> TokenOut:
     """Sign in with e-mail and password (JSON). Send the token as ``Authorization: Bearer <token>``."""
-    return _token(_authenticate(request, db, body.email, body.password), settings)
+    return _token(_authenticate(request, db, body.email, body.password, body.role), settings)
 
 
 @router.post("/token", response_model=TokenOut, include_in_schema=True)

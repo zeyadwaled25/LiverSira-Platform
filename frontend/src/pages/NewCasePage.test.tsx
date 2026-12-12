@@ -19,7 +19,7 @@ const GOOD: ImageValidation = {
     pass("sharpness", true),
     pass("exposure", true),
     { id: "layout", status: "warn", heuristic: true, value: 0.01, message: "" },
-    { id: "liver", status: "manual", heuristic: false, value: null, message: "" },
+    { id: "liver", status: "warn", heuristic: true, value: null, message: "" },
   ] as ImageValidation["checks"],
 };
 const DOPPLER: ImageValidation = {
@@ -51,7 +51,7 @@ function setup() {
 const png = () => new File([new Uint8Array([1, 2, 3])], "scan.png", { type: "image/png" });
 const analyse = () => screen.getByRole("button", { name: "Analyse" });
 
-test("analysis waits for the image checks and the liver confirmation", async () => {
+test("analysis waits only for the image checks: nothing has to be ticked", async () => {
   let finish: (v: ImageValidation) => void = () => {};
   vi.spyOn(api, "validateImage").mockReturnValue(new Promise((resolve) => (finish = resolve)));
   setup();
@@ -69,11 +69,10 @@ test("analysis waits for the image checks and the liver confirmation", async () 
   expect(screen.getByText("Checks finished.")).toBeInTheDocument();
   expect(screen.getByText(/looks zoomed or cropped/)).toBeInTheDocument();
   expect(screen.getAllByText("Heuristic").length).toBeGreaterThan(0);
-  expect(analyse()).toBeDisabled();
-  fireEvent.click(screen.getByLabelText("I confirm this image shows the liver"));
-  expect(analyse()).toBeDisabled();
-  expect(screen.getByText("Confirm that the data has no patient identifiers.")).toBeInTheDocument();
-  fireEvent.click(screen.getByLabelText(/synthetic or de-identified/));
+  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  expect(screen.getByText(/removed by rules, in English and Arabic/)).toBeInTheDocument();
+  // Never presented as a safe image: text printed on the scan is not checked.
+  expect(screen.getByText(/text printed on the image itself .* is not removed or checked/)).toBeInTheDocument();
   expect(analyse()).toBeEnabled();
 });
 
@@ -85,7 +84,6 @@ test("a Doppler image is refused before analysis", async () => {
   });
   expect(screen.getByText(/looks like a Doppler or CEUS image/)).toBeInTheDocument();
   expect(screen.getByText("Not accepted")).toBeInTheDocument();
-  expect(screen.queryByLabelText("I confirm this image shows the liver")).not.toBeInTheDocument();
   expect(screen.getByText("This image cannot be analysed. Choose another one.")).toBeInTheDocument();
   expect(analyse()).toBeDisabled();
 });
@@ -106,17 +104,24 @@ test("an image can be pasted, and a file that is not a JPG or PNG is refused", a
   expect(api.validateImage).toHaveBeenCalled();
 });
 
-test("the liver confirmation and the data attestation are sent with the case", async () => {
+test("a report is compared as the same examination unless the doctor says it is not", async () => {
   vi.spyOn(api, "validateImage").mockResolvedValue(GOOD);
   const create = vi.spyOn(api, "createCase").mockReturnValue(new Promise(() => {}));
   setup();
   await act(async () => {
     fireEvent.change(screen.getByTestId("image-input"), { target: { files: [png()] } });
   });
-  fireEvent.click(screen.getByLabelText("I confirm this image shows the liver"));
-  fireEvent.click(screen.getByLabelText(/synthetic or de-identified/));
+  expect(screen.getByText("No report: only the image is analysed.")).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText(/report/i, { selector: "textarea" }), {
+    target: { value: "FINDINGS: one lesion." },
+  });
+  expect(
+    screen.getByText(/does not check that the image and the report are from the same patient/),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Not the same examination?" }));
+  expect(screen.getByText(/shown separately/)).toBeInTheDocument();
   await act(async () => {
     fireEvent.click(analyse());
   });
-  expect(create).toHaveBeenCalledWith(expect.any(File), "", expect.any(Boolean), true, true, null);
+  expect(create).toHaveBeenCalledWith(expect.any(File), "FINDINGS: one lesion.", false, null);
 });

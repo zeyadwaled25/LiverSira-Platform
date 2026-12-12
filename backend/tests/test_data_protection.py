@@ -78,11 +78,29 @@ def test_stored_image_has_no_metadata_and_keeps_the_original_hash():
         assert case.data_attestation == "synthetic_or_deidentified:v1"
 
 
-def test_a_case_needs_the_data_attestation():
+def test_identifiers_are_removed_from_the_report_automatically():
     client = client_for()
-    r = post_case(client, None, deidentified=False)
-    assert r.status_code == 422 and "de-identified" in r.json()["detail"]
-    assert client.get("/api/cases").json()["total"] == 0
+    report = ("Patient Name: Zakaria Fathy\nMRN: 99812345\nDOB: 12/03/1965\n" + C1 +
+              "\nCall Mr. Omar Saleh on +20 100 123 4567.")
+    r = post_case(client, report, deidentified=False)
+    assert r.status_code == 201, r.text
+    case = r.json()
+    assert case["data_attestation"] == "report_rules_only:deid_rules_v2"
+    assert case["deidentification"]["image_burned_in_text"] == "not_checked"
+    assert case["same_exam_basis"] == {"same_exam": True, "source": "uploader_statement", "verified_by_system": False}
+    assert case["deidentification"]["removed"] == {"name": 2, "id": 1, "date": 1, "phone": 1}
+    with db_of(client) as db:
+        stored = db.get(Case, case["id"]).report_text
+    for secret in ("Zakaria", "Fathy", "99812345", "1965", "Omar", "123 4567"):
+        assert secret not in stored
+    assert "[NAME]" in stored and C1.splitlines()[0] in stored  # the findings are untouched
+    # The findings read the same as without the identifiers.
+    plain = post_case(client, C1).json()
+    for field in ("lesion_mentioned", "lesion_count"):
+        assert {k: v for k, v in case["report"][field].items() if k != "quote"} == \
+            {k: v for k, v in plain["report"][field].items() if k != "quote"}
+        quotes = [(r["report"][field]["quote"] or {}).get("text") for r in (case, plain)]
+        assert quotes[0] == quotes[1]
 
 
 def test_retention_sets_an_expiry_and_deletes_only_expired_cases():

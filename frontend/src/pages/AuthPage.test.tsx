@@ -7,7 +7,7 @@ import AuthPage from "./AuthPage";
 
 afterEach(() => vi.restoreAllMocks());
 
-function setup(mode: "login" | "signup", lang: "en" | "ar" = "ar") {
+function setup(mode: "login" | "signup", lang: "en" | "ar" = "ar", role?: string) {
   render(
     <I18nProvider lang={lang}>
       <MemoryRouter>
@@ -17,6 +17,7 @@ function setup(mode: "login" | "signup", lang: "en" | "ar" = "ar") {
       </MemoryRouter>
     </I18nProvider>,
   );
+  if (role) fireEvent.click(screen.getByRole("radio", { name: role }));
   const form = document.querySelector("form")!;
   const set = (selector: string, value: string) => {
     const input = form.querySelector(selector);
@@ -46,4 +47,20 @@ it("explains an e-mail the API refuses instead of showing the validator's messag
   );
   setup("signup", "en");
   expect(await screen.findByRole("alert")).toHaveTextContent("Enter a valid e-mail address");
+});
+
+it("sends the chosen account type, and names the right one when it does not match", async () => {
+  const login = vi
+    .spyOn(api, "login")
+    .mockRejectedValue(new ApiError(403, "This is a patient account.", "wrong_role", "PATIENT"));
+  setup("login", "en", "Admin");
+  expect(login).toHaveBeenCalledWith("dana@example.com", "secret123", "SYSTEM_ADMIN");
+  expect(await screen.findByRole("alert")).toHaveTextContent("This is a patient account. Choose “Patient” above");
+});
+
+it("offers no administrator sign-up, and creates a patient account from the patient door", async () => {
+  const register = vi.spyOn(api, "register").mockReturnValue(new Promise(() => {}));
+  setup("signup", "en", "Patient");
+  expect(screen.queryByRole("radio", { name: "Admin" })).not.toBeInTheDocument();
+  expect(register).toHaveBeenCalledWith("dana@example.com", "Dana", "secret123", "PATIENT");
 });

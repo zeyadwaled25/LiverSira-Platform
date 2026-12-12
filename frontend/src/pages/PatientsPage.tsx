@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api, ApiError, type Invitation, type Patient } from "../api";
 import { useAuth } from "../auth";
 import { hasKey, useI18n } from "../i18n";
@@ -14,9 +14,11 @@ export default function PatientsPage() {
     birth_year: "",
     sex: "",
   });
-  const [synthetic, setSynthetic] = useState(false);
   const [invitation, setInvitation] = useState<Invitation | null>(null);
+  const [email, setEmail] = useState("");
+  const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const navigate = useNavigate();
   const allowed = can("patients:invite");
 
   const load = useCallback(() => {
@@ -32,6 +34,7 @@ export default function PatientsPage() {
 
   async function run(action: () => Promise<unknown>) {
     setError(null);
+    setMessage(null);
     try {
       await action();
       load();
@@ -51,7 +54,21 @@ export default function PatientsPage() {
       });
       setInvitation(result);
       setForm({ display_name: "", birth_year: "", sex: "" });
-      setSynthetic(false);
+    });
+  }
+
+  function link(e: FormEvent) {
+    e.preventDefault();
+    run(async () => {
+      try {
+        await api.linkPatient(email.trim());
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) throw new ApiError(404, t("patients.noAccount"));
+        if (err instanceof ApiError && err.status === 409) throw new ApiError(409, t("patients.alreadyAsked"));
+        throw err;
+      }
+      setEmail("");
+      setMessage(t("patients.requestSent"));
     });
   }
 
@@ -72,132 +89,172 @@ export default function PatientsPage() {
     <div className="page">
       <h1>{t("patients.title")}</h1>
       <p className="lead">{t("patients.lead")}</p>
-      <section className="card about-card">
-        <h2>{t("patients.add")}</h2>
-        <form className="stack" onSubmit={add}>
-          <label htmlFor="display_name" className="muted small">
-            {t("patients.name")}
-          </label>
-          <input
-            id="display_name"
-            required
-            maxLength={120}
-            value={form.display_name}
-            onChange={(e) => setForm({ ...form, display_name: e.target.value })}
-          />
-          <label htmlFor="birth_year" className="muted small">
-            {t("patients.birthYear")}
-          </label>
-          <input
-            id="birth_year"
-            type="number"
-            min={1900}
-            max={2100}
-            dir="ltr"
-            value={form.birth_year}
-            onChange={(e) => setForm({ ...form, birth_year: e.target.value })}
-          />
-          <label htmlFor="sex" className="muted small">
-            {t("patients.sex")}
-          </label>
-          <select id="sex" value={form.sex} onChange={(e) => setForm({ ...form, sex: e.target.value })}>
-            <option value="">—</option>
-            <option value="female">{t("patients.female")}</option>
-            <option value="male">{t("patients.male")}</option>
-            <option value="other">{t("patients.other")}</option>
-          </select>
-          <label className="check">
-            <input type="checkbox" checked={synthetic} onChange={(e) => setSynthetic(e.target.checked)} />{" "}
-            {t("patients.synthetic")}
-          </label>
-          <button type="submit" className="btn primary" disabled={!synthetic || !form.display_name.trim()}>
-            {t("patients.invite")}
-          </button>
-        </form>
-        {invitation && (
-          <div className="banner" role="status">
-            <p>{t("patients.inviteOnce")}</p>
-            <p>
-              <code dir="ltr" className="break">
-                {inviteLink}
-              </code>
-            </p>
-            <p className="muted small">
-              {t("patients.expires")}: {dateTime(invitation.invite_expires_at)}
-            </p>
-          </div>
-        )}
-        {error && (
-          <div className="banner flag" role="alert">
-            {error}
-          </div>
-        )}
-      </section>
+      {message && (
+        <div className="banner" role="status">
+          {message}
+        </div>
+      )}
+      {error && (
+        <div className="banner flag" role="alert">
+          {error}
+        </div>
+      )}
+      <div className="two-col cards">
+        <section className="card">
+          <h2>{t("patients.linkTitle")}</h2>
+          <p className="muted small">{t("patients.linkText")}</p>
+          <form className="stack" onSubmit={link}>
+            <label htmlFor="patient_email" className="muted small">
+              {t("patients.email")}
+            </label>
+            <input
+              id="patient_email"
+              type="email"
+              dir="ltr"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+            <button type="submit" className="btn primary" disabled={!email.includes("@")}>
+              {t("patients.sendRequest")}
+            </button>
+          </form>
+        </section>
+        <section className="card">
+          <h2>{t("patients.add")}</h2>
+          <p className="muted small">{t("patients.addText")}</p>
+          <form className="stack" onSubmit={add}>
+            <label htmlFor="display_name" className="muted small">
+              {t("patients.name")}
+            </label>
+            <input
+              id="display_name"
+              required
+              maxLength={120}
+              value={form.display_name}
+              onChange={(e) => setForm({ ...form, display_name: e.target.value })}
+            />
+            <div className="row">
+              <label className="stack grow">
+                <span className="muted small">{t("patients.birthYear")}</span>
+                <input
+                  id="birth_year"
+                  type="number"
+                  min={1900}
+                  max={2100}
+                  dir="ltr"
+                  value={form.birth_year}
+                  onChange={(e) => setForm({ ...form, birth_year: e.target.value })}
+                />
+              </label>
+              <label className="stack grow">
+                <span className="muted small">{t("patients.sex")}</span>
+                <select id="sex" value={form.sex} onChange={(e) => setForm({ ...form, sex: e.target.value })}>
+                  <option value="">—</option>
+                  <option value="female">{t("patients.female")}</option>
+                  <option value="male">{t("patients.male")}</option>
+                  <option value="other">{t("patients.other")}</option>
+                </select>
+              </label>
+            </div>
+            <p className="muted small">{t("patients.syntheticNote")}</p>
+            <button type="submit" className="btn" disabled={!form.display_name.trim()}>
+              {t("patients.invite")}
+            </button>
+          </form>
+          {invitation && (
+            <div className="banner" role="status">
+              <p>{t("patients.inviteOnce")}</p>
+              <p>
+                <code dir="ltr" className="break">
+                  {inviteLink}
+                </code>
+              </p>
+              <p className="muted small">
+                {t("patients.expires")}: {dateTime(invitation.invite_expires_at)}
+              </p>
+            </div>
+          )}
+        </section>
+      </div>
       <section className="card about-card">
         <h2>{t("patients.list")}</h2>
         {patients && patients.length === 0 && <p className="muted">{t("patients.none")}</p>}
         {patients && patients.length > 0 && (
-          <table className="admin-table">
-            <thead>
-              <tr>
-                <th>{t("patients.ref")}</th>
-                <th>{t("patients.name")}</th>
-                <th>{t("patients.link")}</th>
-                <th>{t("patients.consent")}</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {patients.map((p) => {
-                const statusKey = `care.${p.link.status}`;
-                return (
-                  <tr key={p.id}>
-                    <td>
-                      <bdi>{p.public_ref}</bdi>
-                    </td>
-                    <td>
-                      <bdi>{p.display_name}</bdi>
-                    </td>
-                    <td>
-                      <span className={`status-pill${p.access ? " ok" : p.link.status === "INVITED" ? " warn" : ""}`}>
-                        {hasKey(statusKey) ? t(statusKey) : p.link.status}
-                      </span>
-                    </td>
-                    <td>{p.consent ? t(`consent.${p.consent}`) : "—"}</td>
-                    <td className="row">
-                      {p.link.status === "INVITED" && (
-                        <button
-                          type="button"
-                          className="btn small"
-                          onClick={() => run(() => api.cancelInvitation(p.link.id))}
-                        >
-                          {t("patients.cancel")}
-                        </button>
-                      )}
-                      {p.link.status === "ACTIVE" && (
-                        <button
-                          type="button"
-                          className="btn small danger"
-                          onClick={() => run(() => api.endCare(p.link.id, ""))}
-                        >
-                          {t("patients.end")}
-                        </button>
-                      )}
-                      {!["INVITED", "ACTIVE"].includes(p.link.status) && (
-                        <button
-                          type="button"
-                          className="btn small"
-                          onClick={() => run(async () => setInvitation(await api.reinvite(p.id)))}
-                        >
-                          {t("patients.reinvite")}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <div className="table-wrap">
+            <table className="data-table admin-table">
+              <thead>
+                <tr>
+                  <th>{t("patients.ref")}</th>
+                  <th>{t("patients.name")}</th>
+                  <th>{t("patients.link")}</th>
+                  <th>{t("patients.consent")}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {patients.map((p) => {
+                  const statusKey = `care.${p.link.status}`;
+                  return (
+                    <tr
+                      key={p.id}
+                      className={p.access ? "clickable" : ""}
+                      onClick={p.access ? () => navigate(`/patients/${p.id}`) : undefined}
+                    >
+                      <td>
+                        <bdi>{p.public_ref}</bdi>
+                      </td>
+                      <td>
+                        {p.access ? (
+                          <Link to={`/patients/${p.id}`} onClick={(e) => e.stopPropagation()}>
+                            <bdi>{p.display_name}</bdi>
+                          </Link>
+                        ) : (
+                          <bdi>{p.display_name}</bdi>
+                        )}
+                        {p.has_account && <span className="muted small block">{t("patients.hasAccount")}</span>}
+                      </td>
+                      <td>
+                        <span className={`status-pill${p.access ? " ok" : p.link.status === "INVITED" ? " warn" : ""}`}>
+                          {hasKey(statusKey) ? t(statusKey) : p.link.status}
+                        </span>
+                      </td>
+                      <td>{p.consent ? t(`consent.${p.consent}`) : "—"}</td>
+                      <td className="row" onClick={(e) => e.stopPropagation()}>
+                        {p.link.status === "INVITED" && (
+                          <button
+                            type="button"
+                            className="btn small"
+                            onClick={() => run(() => api.cancelInvitation(p.link.id))}
+                          >
+                            {t("patients.cancel")}
+                          </button>
+                        )}
+                        {p.link.status === "ACTIVE" && (
+                          <button
+                            type="button"
+                            className="btn small danger"
+                            onClick={() => run(() => api.endCare(p.link.id, ""))}
+                          >
+                            {t("patients.end")}
+                          </button>
+                        )}
+                        {!["INVITED", "ACTIVE"].includes(p.link.status) && (
+                          <button
+                            type="button"
+                            className="btn small"
+                            onClick={() => run(async () => setInvitation(await api.reinvite(p.id)))}
+                          >
+                            {t("patients.reinvite")}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
     </div>

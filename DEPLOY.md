@@ -134,11 +134,16 @@ reports. Take a Neon branch before deploying them (see *Changing the schema*).
 ## Research-demo data protection
 
 The public demo has open sign-up, so its data rules are enforced by the server, not by a hint:
-every case needs the uploader's confirmation that the data is synthetic or de-identified, images are
+identifiers are removed from each report by rules before it is read or stored (text printed on the image itself is not checked, and the app says so), images are
 stored without metadata, and the Space should set **`LIVERSIRA_DEMO_RETENTION_DAYS`** (for example
 `7`) so cases are deleted when they expire. Give existing cases an expiry once with
 `python -m liversira_api.retention --backfill`. To stop new sign-ups, set
 `LIVERSIRA_REGISTRATION_OPEN=false` (decision N-03).
+
+The patient features (patients, doctor-patient links, consent, patient reports) are **off in
+production** by default. For the graduation demo, add the Space variable
+**`LIVERSIRA_PHASE2_REGISTRY=true`** (test patients only); leave it unset anywhere else until the
+approvals listed in `docs/architecture/IMPLEMENTATION_STATUS.md` are in.
 
 ### Changing the schema
 

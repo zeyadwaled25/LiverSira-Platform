@@ -1,8 +1,10 @@
-import { NavLink, Outlet } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { homeFor } from "../api";
 import { useAuth } from "../auth";
 import { useI18n } from "../i18n";
 import { WarningIcon } from "./Icons";
 import Logo from "./Logo";
+import UserMenu from "./UserMenu";
 
 export function Disclaimer() {
   const { t } = useI18n();
@@ -33,17 +35,17 @@ export function LanguageSwitch() {
 }
 
 export default function Layout() {
-  const { user, signOut } = useAuth();
+  const { user } = useAuth();
   const { t } = useI18n();
   const phase2 = !!user?.features?.phase2_registry;
   return (
     <div className="shell">
       <header className="topbar">
-        <NavLink to="/" className="brand">
+        <NavLink to={homeFor(user?.role)} className="brand">
           <Logo />
           <span dir="ltr">LiverSira AI</span>
         </NavLink>
-        <span className="badge">{t("app.badge")}</span>
+        <span className="badge hide-sm">{t("app.badge")}</span>
         <nav className="nav" aria-label={t("nav.main")}>
           {/* Links by role are a convenience only; the server checks every request. */}
           {user?.role === "SYSTEM_ADMIN" ? (
@@ -52,29 +54,41 @@ export default function Layout() {
             <NavLink to="/care">{t("nav.care")}</NavLink>
           ) : (
             <>
-              <NavLink to="/" end>
-                {t("nav.new")}
-              </NavLink>
+              <NavLink to="/dashboard">{t("nav.dashboard")}</NavLink>
+              <NavLink to="/new">{t("nav.new")}</NavLink>
               <NavLink to="/history">{t("nav.history")}</NavLink>
+              {phase2 && <NavLink to="/patients">{t("nav.patients")}</NavLink>}
             </>
           )}
-          {user?.role === "DOCTOR" && phase2 && <NavLink to="/patients">{t("nav.patients")}</NavLink>}
-          {user?.role === "DOCTOR" && <NavLink to="/verification">{t("nav.verification")}</NavLink>}
-          <NavLink to="/about">{t("nav.about")}</NavLink>
-          <NavLink to="/account">{t("nav.account")}</NavLink>
         </nav>
         <div className="account">
-          <LanguageSwitch />
-          <span className="muted small hide-sm">{user?.full_name}</span>
-          <button type="button" className="btn ghost small" onClick={signOut}>
-            {t("auth.signOut")}
-          </button>
+          <UserMenu />
         </div>
       </header>
+      {user?.role === "DOCTOR" && user.verification_status && user.verification_status !== "APPROVED" && (
+        <VerificationNudge status={user.verification_status} />
+      )}
       <Disclaimer />
       <main className="content">
         <Outlet />
       </main>
+    </div>
+  );
+}
+
+/** Until a doctor is verified, one line says so and links to the request; it goes away once approved. */
+function VerificationNudge({ status }: { status: string }) {
+  const { t } = useI18n();
+  const { pathname } = useLocation();
+  if (pathname === "/verification") return null;
+  return (
+    <div className="nudge" role="note">
+      <span>{status === "PENDING" ? t("nudge.pending") : t("nudge.unverified")}</span>
+      {status !== "PENDING" && (
+        <Link to="/verification" className="btn small">
+          {t("nudge.action")}
+        </Link>
+      )}
     </div>
   );
 }

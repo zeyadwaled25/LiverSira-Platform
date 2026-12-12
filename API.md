@@ -43,7 +43,7 @@ checkpoint (see the NLP section of the LiverSira-AI README).
 | `LIVERSIRA_DOCS_ENABLED` | off in production | `/docs`, `/redoc` and `/openapi.json` (on in development) |
 | `LIVERSIRA_AUTH_RATE_LIMIT_PER_MINUTE` | `10` | Sign-in and sign-up attempts per client address per minute (429 above); `0` turns it off |
 | `LIVERSIRA_REVERIFY_ON_CREDENTIAL_CHANGE` | `true` | An approved doctor who changes licence or specialty goes back to PENDING (decision D-07) |
-| `LIVERSIRA_PHASE2_REGISTRY` | `false` | Phase 2 preview (patients, care links, consent, patient reports). Synthetic patients only: PENDING_APPROVAL for real use |
+| `LIVERSIRA_PHASE2_REGISTRY` | on in `development`, **off in `production`** | Patients, patient sign-up, doctor-patient links, consent and patient reports. Off: every route answers 404 and the web app hides them. A demo deployment turns it on explicitly with `true`. Test patients only: PENDING_APPROVAL for real use |
 | `LIVERSIRA_FORWARDED_ALLOW_IPS` | `*` | Container and Space only: the proxy addresses whose `X-Forwarded-For` is trusted (audit F-21). Set it where the proxy's address is known |
 | `LIVERSIRA_AI_COMMIT` | unset | The LiverSira-AI commit, recorded with each inference when `ml/` has neither `.git` nor an `AI_COMMIT` file |
 
@@ -58,8 +58,9 @@ routes need `Authorization: Bearer <token>`, and each user sees only their own c
 
 | Method | Path | |
 |---|---|---|
-| POST | `/api/auth/register` | `{email, full_name, password}` → token. Password: 8+ characters with a letter and a digit. 409 if the e-mail exists |
-| POST | `/api/auth/login` | `{email, password}` → token. 401 on a wrong e-mail or password (same answer for both) |
+| POST | `/api/auth/register` | `{email, full_name, password, role?}` → token. `role`: `DOCTOR` (default) or `PATIENT` (needs Phase 2; creates the patient record). Password: 8+ characters with a letter and a digit. 409 if the e-mail exists |
+| POST | `/api/auth/login` | `{email, password, role?}` → token. 401 on a wrong e-mail or password (same answer for both). With `role` (`DOCTOR`, `PATIENT`, `SYSTEM_ADMIN`: the sign-in screen's tabs), an account of another type gets 403 `{detail: {code: "wrong_role", role, message}}`, checked after the password |
+| GET | `/api/dashboard` | DOCTOR: counts (cases, this week, flagged, waiting for review, linked patients, unanswered requests), the verification status and the 6 newest cases |
 | POST | `/api/auth/token` | The same sign-in as a form, for `/docs` |
 | GET | `/api/auth/me` | The signed-in user with `role`, `account_status`, `verification_status`, `capabilities` and the server's `features` |
 | POST | `/api/auth/logout` | Sign out everywhere: every token of the account stops working |
@@ -73,11 +74,14 @@ routes need `Authorization: Bearer <token>`, and each user sees only their own c
 | POST | `/api/admin/verifications/{user_id}/decision` | SYSTEM_ADMIN: `{decision: approve\|reject\|revoke, reason}`; never about their own account |
 | POST | `/api/patients` | Phase 2, verified DOCTOR: `{display_name, birth_year?, sex?, synthetic: true}` → the patient and a one-time `invite_token` (7 days) |
 | GET | `/api/patients` | Phase 2, DOCTOR: their patients with the newest care link, the consent and whether `access` is open now |
+| POST | `/api/patients/link` | Phase 2, verified DOCTOR: `{email}` of a PATIENT account → an INVITED link the patient answers in the app (404: no patient account; 409: already linked or waiting) |
 | GET | `/api/patients/{id}` | Phase 2: one patient, only through an ACTIVE link with GRANTED consent (else 404, audited) |
 | POST | `/api/patients/{id}/invitation` | Phase 2: a new invitation when the last link is no longer INVITED or ACTIVE |
 | POST | `/api/care-links/{id}/cancel` · `/end` | Phase 2, the doctor: withdraw an invitation, or end care (`{reason?}`) |
 | POST | `/api/care/invitations/preview` · `/claim` · `/decline` | Phase 2, no sign-in (the token is the credential, rate limited): see the invitation; create the PATIENT account with consent; decline |
 | POST | `/api/care/invitations/accept` | Phase 2, a signed-in PATIENT accepts a new invitation to their own record |
+| GET | `/api/me/patient` | Phase 2, PATIENT: their own record (`public_ref`, name, birth year, sex) |
+| POST | `/api/me/care-links/{id}/accept` · `/decline` | Phase 2, PATIENT: answer a doctor's request; accepting needs `{consent: true, consent_version}` and records the consent |
 | GET | `/api/me/care-links` · POST `/api/me/care-links/{id}/revoke` | Phase 2, PATIENT: their doctors; remove a doctor's access |
 | GET · POST | `/api/me/consents` | Phase 2, PATIENT: consent history; grant or withdraw (`{status, version}`), a new row each time |
 | GET | `/api/cases/{id}/review` | The case's reviews, decisions, patient report and `publish_blockers` (the case's doctor; a patient's case needs care access) |
@@ -138,8 +142,15 @@ made before Slice 4 are NOT_SUBMITTED. Verifying real doctors waits for decision
 
 ## Patients, care links and consent (audit Slice 5, Phase 2)
 
-Off unless `LIVERSIRA_PHASE2_REGISTRY=true` (every route answers 404), and synthetic patients only:
-using it with real patients is PENDING_APPROVAL (decisions D-01, D-04). `patient_profiles` hold a
+On by default in development only; production keeps it off unless `LIVERSIRA_PHASE2_REGISTRY=true`
+is set (the graduation demo sets it), and every route then answers 404. Test patients only: using it with real patients is PENDING_APPROVAL (decisions D-01, D-04). A patient joins
+in one of two ways: a doctor's one-time invitation link, or their own sign-up as a patient followed by
+a doctor's link request by e-mail (`POST /api/patients/link`), which the patient accepts with consent.
+The e-mail only finds the account: the request is an INVITED link like an invitation (verified doctor
+only, rate limited, expires after 7 days, no access before the patient accepts with consent). It keeps
+no token, because the patient answers signed in to their own account. A patient case belongs to the
+doctor who filed it: another doctor linked to the same patient never sees it, and ending or revoking a
+link stops access at once. `patient_profiles` hold a
 pseudonymous `public_ref` and minimal fields; the AI never receives them. A verified doctor invites;
 the invitation token is shown once and stored as a SHA-256. `care_links` move INVITED → ACTIVE |
 DECLINED | CANCELLED | EXPIRED (lazily, when read) and ACTIVE → ENDED (doctor) | REVOKED (patient).
@@ -202,7 +213,7 @@ nothing the models did not say, except the image-report cross-check:
 
 `POST /api/cases/validate` returns `{ok, checks, width, height, format}`; `POST /api/cases` runs the
 same checks and answers 422 if one fails, so a refused image never reaches the model. Each check
-has `status` (`pass`, `warn`, `fail`, `manual`) and `heuristic` (true when it is an estimate).
+has `status` (`pass`, `warn`, `fail`) and `heuristic` (true when it is an estimate).
 
 | Check | Can refuse? | How |
 |---|---|---|
@@ -212,7 +223,34 @@ has `status` (`pass`, `warn`, `fail`, `manual`) and `heuristic` (true when it is
 | `sharpness` | yes, when very blurred (heuristic) | Variance of the Laplacian on the 512 px grey image: the lower of the whole image's and the tissue's alone, with overlay text and calipers clipped. Refused under 12, warned under 25 |
 | `exposure` | no (heuristic) | Brightness and contrast of the imaged area |
 | `layout` | yes, for photos and documents (heuristic) | B-mode tissue is speckled everywhere: large smooth bright areas (over 8% of the image) or white areas (over 12%) are refused. No scan background in the corners (zoomed or cropped) and side-by-side panels only warn. It cannot reliably tell ultrasound from CT or MRI |
-| `liver` | — | `manual`: no model here checks the organ, so the web app asks the user to confirm it |
+| `liver` | no (heuristic) | Automatic: no model checks the organ, so it follows `layout`: `pass` for a frame that looks like a whole B-mode scan, `warn` otherwise. `liver_confirmed=false` still refuses the case; nothing has to be ticked |
+
+`POST /api/cases` removes identifiers from the **report text** automatically, before any model reads
+it and before it is stored (`deidentify.py`, `deid_rules_v2`, English and Arabic): labelled fields
+(`Name:`, `MRN:`, `DOB:`, `الاسم:`, `الرقم القومي:`, `تاريخ الميلاد:`...), dates (numeric or with
+month names, Western or Arabic-Indic digits), numbers of 7+ digits, phone numbers (international and
+Egyptian mobiles), e-mails and names after a title (`Mr.`, `Dr.`, `السيد`, `د.`) become `[NAME]`,
+`[DATE]`, `[ID]`... Measurements, segments, scores, lab values and years on their own are kept
+(`tests/test_deidentify.py`). A name in free text with no label or title is **not** recognised.
+
+Three kinds of identifiers, three answers:
+
+| Where | What happens |
+|---|---|
+| Report text | Removed by the rules above (a filter: it lowers the risk, it does not prove nothing is left) |
+| Image metadata (EXIF, PNG text) | Removed from the stored copy (`storage.strip_metadata`) |
+| Text burned into the image pixels | **Not removed and not checked.** `deidentification.image_burned_in_text` is always `not_checked`, and the web app says so before and after analysis |
+
+`data_attestation` is `report_rules_only:deid_rules_v2`: it records what was done, and never says the
+image is de-identified (an API client that sends `deidentified_confirmed=true` records
+`synthetic_or_deidentified:v1`, its own statement).
+
+**Same examination.** `same_exam` is the uploader's statement (the web app sends `true` when a report
+is added with the image, unless the doctor says otherwise), stored as `same_exam_basis:
+{source: "uploader_statement", verified_by_system: false}`. The system does not check that the
+image and report come from the same patient or visit, nor the organ or modality of the report. What
+"comparison" means is only a consistency check between two model outputs: whether the report reader
+found a lesion (and how many) against the image label, raising a review flag when they disagree.
 
 The heuristic thresholds were tuned on the 5,385 SMC-LUD frames: 1 B-mode frame is refused by
 them and 1.3% get a warning, while 89% of frames blurred by 2 px and every frame blurred by 3 px

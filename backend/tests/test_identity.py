@@ -51,7 +51,7 @@ def test_new_accounts_are_active_unverified_doctors_with_capabilities():
     assert me["role"] == "DOCTOR" and me["account_status"] == "ACTIVE"
     assert me["verification_status"] == "NOT_SUBMITTED"
     assert "cases:create_research" in me["capabilities"] and "admin:audit" not in me["capabilities"]
-    assert me["features"]["phase2_registry"] is False and me["features"]["coordinator_workflow"] is False
+    assert me["features"]["phase2_registry"] is True and me["features"]["coordinator_workflow"] is False
     assert client.get("/api/capabilities").json()["capabilities"] == me["capabilities"]
 
 

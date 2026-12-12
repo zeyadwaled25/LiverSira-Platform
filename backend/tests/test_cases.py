@@ -310,13 +310,13 @@ def check(body, check_id):
     return next(c for c in body["checks"] if c["id"] == check_id)
 
 
-def test_validate_passes_a_b_mode_frame_and_asks_about_the_liver():
+def test_validate_passes_a_b_mode_frame_and_checks_the_liver_automatically():
     client = client_for()
     body = client.post("/api/cases/validate", files={"image": ("a.png", scan_bytes(), "image/png")}).json()
     assert body["ok"] is True
     assert {c["id"]: c["status"] for c in body["checks"]} == {
         "file": "pass", "resolution": "pass", "colour": "pass", "sharpness": "pass", "exposure": "pass",
-        "layout": "pass", "liver": "manual"}
+        "layout": "pass", "liver": "pass"}
     assert check(body, "sharpness")["heuristic"] is True and check(body, "colour")["heuristic"] is False
 
 

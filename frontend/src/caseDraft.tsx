@@ -17,7 +17,8 @@ interface DraftState {
   clear: () => void;
 }
 
-const EMPTY: CaseDraft = { file: null, preview: null, report: "", sameExam: false };
+// A report added with an image is taken to be from the same examination unless the doctor says not.
+const EMPTY: CaseDraft = { file: null, preview: null, report: "", sameExam: true };
 const DraftContext = createContext<DraftState | null>(null);
 
 export function CaseDraftProvider({ children }: { children: ReactNode }) {
