@@ -32,22 +32,6 @@ jobs:
       run:
         working-directory: mobile
     steps:
-      # Asks GitHub, with an empty body, whether this token may create a release: 422 (body refused) means
-      # yes, 403 means no, with the permission GitHub wanted. Nothing is created. On main a "no" stops here,
-      # before the long build.
-      - name: Check this token may create releases
-        working-directory: .
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          answer=$(curl -sS -D - -o /tmp/body -X POST -H "Authorization: Bearer $GH_TOKEN" \
-            -H "Accept: application/vnd.github+json" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases" -d '{}')
-          echo "$answer" | grep -iE "^HTTP|x-accepted-github-permissions" || true
-          cat /tmp/body; echo
-          if echo "$answer" | head -1 | grep -q " 403" && [ "${{ github.event_name }}" != "pull_request" ]; then
-            echo "::error::This workflow's token may not create releases in this repository."
-            exit 1
-          fi
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -88,7 +72,11 @@ jobs:
         run: |
           cp "${{ steps.apk.outputs.name }}" liversira.apk
           tag="android-${{ steps.apk.outputs.version }}-${{ github.run_number }}"
+          # The tag goes on main as it is now. If main moved on during the build and changed a workflow
+          # file, a tag on the older commit needs a "workflows" permission no workflow token can have
+          # (403 "Resource not accessible by integration"). The notes name the commit the .apk is from.
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
           gh release create "$tag" liversira.apk \
-            --target "${{ github.sha }}" --latest \
+            --target "$head" --latest \
             --title "Android app ${{ steps.apk.outputs.version }} (build ${{ github.run_number }})" \
-            --notes "Install on Android: open this page on the phone, download liversira.apk and allow \"Install unknown apps\" when asked. The newest build is always at releases/latest/download/liversira.apk. The app uses the API in mobile/app.json (extra.apiUrl). Research prototype, not a medical device."
+            --notes "Install on Android: open this page on the phone, download liversira.apk and allow \"Install unknown apps\" when asked. The newest build is always at releases/latest/download/liversira.apk. Built from ${{ github.sha }}. The app uses the API in mobile/app.json (extra.apiUrl). Research prototype, not a medical device."
