@@ -140,6 +140,13 @@ stored without metadata, and the Space should set **`LIVERSIRA_DEMO_RETENTION_DA
 `python -m liversira_api.retention --backfill`. To stop new sign-ups, set
 `LIVERSIRA_REGISTRATION_OPEN=false` (decision N-03).
 
+**The first admin on the Space.** Admins never sign up. Add two Space **secrets**,
+`LIVERSIRA_BOOTSTRAP_ADMIN_EMAIL` (an e-mail address: sign-in is by e-mail) and
+`LIVERSIRA_BOOTSTRAP_ADMIN_PASSWORD` (8+ characters, a letter and a digit), then restart the Space.
+The log shows `Admin bootstrap: created ...`. It runs once: an existing admin is never changed, and an
+existing doctor or patient account with that e-mail is not promoted. Delete the password secret
+afterwards; to change the password later, use `python -m liversira_api.identity.provision_admin`.
+
 The patient features (patients, doctor-patient links, consent, patient reports) are **off in
 production** by default. The Hugging Face Space is the graduation demo (test patients only), so its
 `app.py` turns them on; set the Space variable **`LIVERSIRA_PHASE2_REGISTRY=false`** to turn them
