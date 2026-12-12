@@ -1,9 +1,10 @@
-"""Database tables: users, their cases and their predictions."""
+"""Database tables: users, their cases, the AI inference records of each case, and the legacy predictions."""
 
+import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text, event
 from sqlalchemy.orm import Mapped, deferred, mapped_column, relationship
 
 from liversira_api.db import Base
@@ -73,5 +74,80 @@ class Case(Base):
     flag_fields: Mapped[list[str]] = mapped_column(JSON, default=list)
     content: Mapped[dict[str, Any]] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    # Slice 1 (migration 0002). Null on cases saved before the server required the confirmation.
+    liver_confirmed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    # Every case so far is a doctor's private research case (baseline D-05): no patient, never shown to one.
+    visibility_state: Mapped[str] = mapped_column(String(16), default="PRIVATE", server_default="PRIVATE")
+    case_type: Mapped[str] = mapped_column(String(16), default="research", server_default="research")
+    review_state: Mapped[str] = mapped_column(String(24), default="NOT_STARTED", server_default="NOT_STARTED")
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, onupdate=utcnow)
 
     user: Mapped[User] = relationship(back_populates="cases")
+    inferences: Mapped[list["AIInference"]] = relationship(back_populates="case", cascade="all, delete-orphan",
+                                                           order_by="AIInference.created_at")
+
+
+def new_uuid() -> str:
+    return str(uuid.uuid4())
+
+
+NullableJSON = JSON(none_as_null=True)  # a missing value is SQL NULL, not the JSON text 'null'
+
+
+class AIInference(Base):
+    """One run of one model on one input: immutable (baseline §2.1.4, constitution §5).
+
+    ``output`` is the AI package's own output, verbatim; the provenance columns trace it to the exact
+    artifacts (``liversira_api.ai.registry``). A re-run is a new row. Rows backfilled from cases saved
+    before Slice 1 have ``provenance_completeness = 'legacy_partial'`` and null checksums.
+    """
+
+    __tablename__ = "ai_inferences"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    case_id: Mapped[int] = mapped_column(ForeignKey("cases.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(8))  # "cv" or "nlp"
+    status: Mapped[str] = mapped_column(String(16))  # ai.contracts.INFERENCE_STATUSES
+    model_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    model_version: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    artifact_checksums: Mapped[dict[str, Any] | None] = mapped_column(NullableJSON, nullable=True)
+    preprocessing_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    calibration_version: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    pipeline_versions: Mapped[dict[str, Any] | None] = mapped_column(NullableJSON, nullable=True)
+    upstream_preprocessing: Mapped[dict[str, Any] | None] = mapped_column(NullableJSON, nullable=True)
+    input_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    input_validation: Mapped[dict[str, Any] | None] = mapped_column(NullableJSON, nullable=True)
+    runtime: Mapped[dict[str, Any] | None] = mapped_column(NullableJSON, nullable=True)
+    output: Mapped[dict[str, Any] | None] = mapped_column(NullableJSON, nullable=True)
+    ai_repo_commit: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    correlation_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    provenance_completeness: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    case: Mapped[Case] = relationship(back_populates="inferences")
+
+
+class ImmutableRecordError(RuntimeError):
+    """An insert-only record was about to be changed."""
+
+
+@event.listens_for(AIInference, "before_update")
+def _inference_is_immutable(mapper, connection, target) -> None:
+    raise ImmutableRecordError("AI inference records are immutable: record a new attempt instead")
+
+
+class ModelVersion(Base):
+    """A model version this Platform has served (baseline §2.2), seeded from the AI package's files."""
+
+    __tablename__ = "model_versions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(8))
+    name: Mapped[str] = mapped_column(String(120))
+    version: Mapped[str] = mapped_column(String(160), unique=True)
+    artifact_checksum: Mapped[str] = mapped_column(String(64))  # sha256 of the sorted artifact checksums
+    model_card_ref: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    validation_status: Mapped[str] = mapped_column(String(32), default="RESEARCH_ONLY",
+                                                   server_default="RESEARCH_ONLY")
+    release_status: Mapped[str] = mapped_column(String(40))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

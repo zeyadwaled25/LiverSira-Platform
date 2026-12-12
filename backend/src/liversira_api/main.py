@@ -4,6 +4,8 @@
 """
 
 import logging
+import re
+import uuid
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, status
@@ -16,6 +18,7 @@ from liversira_api.routers import auth, cases, predictions
 from liversira_api.services import ModelService, Models
 
 log = logging.getLogger(__name__)
+REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
 
 DESCRIPTION = """
 LiverSira AI: liver ultrasound image classification (HCC vs Hemangioma) and liver lesion
@@ -44,6 +47,16 @@ def create_app(settings: Settings | None = None, models: Models | None = None) -
 
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=False,
                        allow_methods=["GET", "POST", "DELETE"], allow_headers=["Authorization", "Content-Type"])
+
+    @app.middleware("http")
+    async def correlation_id(request: Request, call_next):
+        # One ID per request, kept with the inference records and audit events it creates. A caller's
+        # own X-Request-ID is reused only when it is a plain token.
+        given = request.headers.get("X-Request-ID", "")
+        request.state.correlation_id = given if REQUEST_ID.match(given) else str(uuid.uuid4())
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = request.state.correlation_id
+        return response
 
     @app.exception_handler(Exception)
     async def unexpected(request: Request, exc: Exception) -> JSONResponse:

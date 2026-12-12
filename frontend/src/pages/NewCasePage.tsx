@@ -130,7 +130,7 @@ export default function NewCasePage() {
     if (!draft.file || !canAnalyse) return;
     setPhase({ kind: "loading" });
     try {
-      const created = await api.createCase(draft.file, draft.report, draft.sameExam);
+      const created = await api.createCase(draft.file, draft.report, draft.sameExam, liverConfirmed);
       navigate(`/cases/${created.id}`);
     } catch (err) {
       if (err instanceof ApiError && (err.status === 415 || err.status === 422)) {

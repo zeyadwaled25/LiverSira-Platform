@@ -99,3 +99,17 @@ test("an image can be pasted, and a file that is not a JPG or PNG is refused", a
   expect(screen.getByAltText("Selected image")).toBeInTheDocument();
   expect(api.validateImage).toHaveBeenCalled();
 });
+
+test("the liver confirmation is sent with the case", async () => {
+  vi.spyOn(api, "validateImage").mockResolvedValue(GOOD);
+  const create = vi.spyOn(api, "createCase").mockReturnValue(new Promise(() => {}));
+  setup();
+  await act(async () => {
+    fireEvent.change(screen.getByTestId("image-input"), { target: { files: [png()] } });
+  });
+  fireEvent.click(screen.getByLabelText("I confirm this image shows the liver"));
+  await act(async () => {
+    fireEvent.click(analyse());
+  });
+  expect(create).toHaveBeenCalledWith(expect.any(File), "", expect.any(Boolean), true);
+});

@@ -109,8 +109,8 @@ def image_bytes(fmt="PNG"):
     return buf.getvalue()
 
 
-def post_case(client, report=None, same_exam=True, fmt="PNG", name="scan.png"):
-    data = {"same_exam": str(same_exam).lower()}
+def post_case(client, report=None, same_exam=True, fmt="PNG", name="scan.png", liver_confirmed=True):
+    data = {"same_exam": str(same_exam).lower(), "liver_confirmed": str(liver_confirmed).lower()}
     if report is not None:
         data["report_text"] = report
     return client.post("/api/cases", files={"image": (name, image_bytes(fmt), "image/png")}, data=data)

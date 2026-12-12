@@ -37,6 +37,8 @@ checkpoint (see the NLP section of the LiverSira-AI README).
 | `LIVERSIRA_IMAGE_DEVICE` | auto | `cpu` or `cuda` for the image model (the Hugging Face Space uses `cpu`) |
 | `LIVERSIRA_ML_ROOT` | `ml/` | A LiverSira-AI checkout: frozen code and model files |
 | `LIVERSIRA_STATIC_DIR` | unset | The built web app (`frontend/dist`). When set, the API serves it too, on the same origin (the Docker image does this) |
+| `LIVERSIRA_LEGACY_PREDICTIONS_ENABLED` | `false` | Turns the retired `POST /api/predictions/*` writes back on (they skip the image checks; audit F-03) |
+| `LIVERSIRA_AI_COMMIT` | unset | The LiverSira-AI commit, recorded with each inference when `ml/` has neither `.git` nor an `AI_COMMIT` file |
 
 The web app reads `VITE_API_URL` at build time when the API is on another origin.
 Tables are created at start-up (`create_all`) for development and tests. Deployed databases are
@@ -53,19 +55,35 @@ routes need `Authorization: Bearer <token>`, and each user sees only their own c
 | POST | `/api/auth/login` | `{email, password}` → token. 401 on a wrong e-mail or password (same answer for both) |
 | POST | `/api/auth/token` | The same sign-in as a form, for `/docs` |
 | GET | `/api/auth/me` | The signed-in user |
-| GET | `/api/models` | The two models and whether each is loaded or unavailable |
-| POST | `/api/cases` | Multipart `image` (JPG or PNG), optional `report_text`, `same_exam` (bool). Runs both models, builds the Case review content and saves the case with its image. 413 too large, 415 not a JPG/PNG, 503 image model missing. A missing report model does not fail the case: its `report.status` is `unavailable` |
+| GET | `/api/models` | The two models, whether each is loaded or unavailable, and their versions (`version`, `version_label`, `validation_status`), read from the AI package's frozen files. The reason a model is unavailable is only in the server log |
+| POST | `/api/cases` | Multipart `image` (JPG or PNG), `liver_confirmed` (must be `true`: no model checks the organ, 422 otherwise), optional `report_text`, `same_exam` (bool). Runs both models, builds the Case review content and saves the case with its image and one immutable inference record per model run (`inferences`). 413 too large, 415 not a JPG/PNG, 503 image model missing. A missing report model does not fail the case: its `report.status` is `unavailable` |
+| GET | `/api/cases/{id}/inferences` | The case's inference records with their provenance: artifact checksums, calibration and preprocessing versions, the pipeline's own `versions`, the liver-text filter the Platform ran (`upstream_preprocessing`), the input's SHA-256 and checks, the runtime (torch, device), the AI commit and the request's correlation ID |
 | POST | `/api/cases/validate` | Multipart `image`. Checks the image before analysis and stores nothing (see *Image checks*) |
 | GET | `/api/cases` | The user's cases, newest first: `flagged` (true/false), `q` (image file name), `limit`, `offset` |
 | GET | `/api/cases/{id}` | One case, as `POST` returned it |
 | GET | `/api/cases/{id}/image` | The case's image as uploaded |
 | DELETE | `/api/cases/{id}` | Delete the case with its image and report |
-| POST | `/api/predictions/image` | Multipart `file` (PNG, JPEG or BMP) and optional `patient_label`. 413 too large, 415 not an image, 503 model missing |
-| POST | `/api/predictions/report` | `{text, patient_label?}`. The liver sentences are kept first (frozen `liver_text` filter), then pipeline 1.2 runs |
+| POST | `/api/predictions/image` | **Retired** (410) unless `LIVERSIRA_LEGACY_PREDICTIONS_ENABLED`: use `/api/cases`. Multipart `file` and optional `patient_label`; skips the image checks |
+| POST | `/api/predictions/report` | **Retired** (410) unless enabled. `{text, patient_label?}` |
 | GET | `/api/predictions` | History, newest first: `kind`, `q` (label search), `limit`, `offset` |
 | GET | `/api/predictions/{id}` | One result with the model's full output |
 | DELETE | `/api/predictions/{id}` | Delete one result |
 | GET | `/api/health` | Liveness |
+
+Every response carries an `X-Request-ID` header (the caller's own, when it is a plain token of 8–64
+letters, digits, `.`, `_` or `-`); the same ID is stored with the inference records it created.
+
+## Inference records (audit Slice 1)
+
+`liversira_api/ai/adapter.py` is the only module that imports `liversira_ai`. Each model run on a
+case is one insert-only row in `ai_inferences` (the ORM refuses an update), with `status` one of
+`succeeded`, `rejected_input`, `failed`, `not_ready`, `abstained`, the AI package's output verbatim,
+and the provenance read from its frozen files (`ai/registry.py`): checkpoint hashes and thresholds
+from `calibration.json`, preprocessing from `config.yaml`, and the Phase 8 freeze hashes for the
+report pipeline. `provenance_completeness` is `complete`, `partial` (a field was missing), or
+`legacy_partial` for cases saved before migration 0002, which are backfilled from their stored
+content with null checksums (never invented). `model_versions` lists every version served, all
+`RESEARCH_ONLY`.
 
 ## What is explained, and what is not
 

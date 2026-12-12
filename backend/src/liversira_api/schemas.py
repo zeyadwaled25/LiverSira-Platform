@@ -103,6 +103,10 @@ class ModelInfo(BaseModel):
     loaded: bool
     available: bool
     detail: str | None = None
+    kind: str | None = Field(default=None, description="cv or nlp")
+    version: str | None = Field(default=None, description="The model version, from the AI package's frozen files")
+    version_label: str | None = None
+    validation_status: str | None = Field(default=None, description="RESEARCH_ONLY for every model today")
 
 
 class ErrorOut(BaseModel):
@@ -131,6 +135,34 @@ class CaseSummary(BaseModel):
     flag_fields: list[str]
 
 
+class InferenceSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    kind: Literal["cv", "nlp"]
+    status: str = Field(..., description="succeeded, rejected_input, failed, not_ready or abstained")
+    model_version: str | None
+    provenance_completeness: str = Field(..., description="complete, partial or legacy_partial")
+    created_at: datetime
+
+
+class InferenceOut(InferenceSummary):
+    """The full, immutable inference record: the AI output and what it can be traced to."""
+
+    model_name: str | None
+    artifact_checksums: dict[str, Any] | None
+    preprocessing_version: str | None
+    calibration_version: str | None
+    pipeline_versions: dict[str, Any] | None
+    upstream_preprocessing: dict[str, Any] | None
+    input_sha256: str | None
+    input_validation: dict[str, Any] | None
+    runtime: dict[str, Any] | None
+    ai_repo_commit: str | None
+    correlation_id: str | None
+    output: dict[str, Any] | None
+
+
 class CaseOut(BaseModel):
     id: int
     created_at: datetime
@@ -140,6 +172,12 @@ class CaseOut(BaseModel):
     report: dict[str, Any] | None = Field(..., description="null when no report was added")
     flags: list[CaseFlag]
     notes: dict[str, str]
+    liver_confirmed: bool | None = Field(default=None, description="null on cases saved before it was required")
+    visibility_state: str = "PRIVATE"
+    case_type: str = "research"
+    review_state: str = "NOT_STARTED"
+    inferences: list[InferenceSummary] = Field(default_factory=list,
+                                               description="The immutable AI inference records of this case")
 
 
 class CasePage(BaseModel):

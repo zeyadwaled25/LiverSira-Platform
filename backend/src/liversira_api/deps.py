@@ -27,9 +27,15 @@ def get_models(request: Request) -> Models:
     return request.app.state.models
 
 
+def get_correlation_id(request: Request) -> str | None:
+    """The request's correlation ID (``X-Request-ID``), set by the middleware in ``main.py``."""
+    return getattr(request.state, "correlation_id", None)
+
+
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 DbDep = Annotated[Session, Depends(get_db)]
 ModelsDep = Annotated[Models, Depends(get_models)]
+CorrelationDep = Annotated[str | None, Depends(get_correlation_id)]
 
 
 def current_user(db: DbDep, settings: SettingsDep, token: Annotated[str | None, Depends(oauth2)]) -> User:

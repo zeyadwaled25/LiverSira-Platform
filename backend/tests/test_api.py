@@ -59,6 +59,8 @@ class FakeModels:
 
 
 def make_client(models=None, **overrides):
+    # The legacy /api/predictions writes are off by default (Slice 1); these tests cover them.
+    overrides.setdefault("legacy_predictions_enabled", True)
     settings = Settings(database_url="sqlite://", jwt_secret=SECRET, max_upload_mb=0.5, **overrides)
     return TestClient(create_app(settings, models or FakeModels()))
 
@@ -188,7 +190,8 @@ def test_missing_model_is_503_and_nothing_is_saved():
     client = make_client(FakeModels(available=False))
     headers = signup(client)
     r = client.post("/api/predictions/image", headers=headers, files={"file": ("a.png", png(), "image/png")})
-    assert r.status_code == 503 and "LFS" in r.json()["detail"]
+    # The reason (a file name, a hash) stays in the server log (audit F-18).
+    assert r.status_code == 503 and "LFS" not in r.json()["detail"]
     r = client.post("/api/predictions/report", headers=headers, json={"text": "The liver is normal."})
     assert r.status_code == 503
     assert client.get("/api/predictions", headers=headers).json()["total"] == 0

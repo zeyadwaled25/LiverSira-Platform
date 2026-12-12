@@ -129,6 +129,15 @@ export type CaseReport =
     }
   | { status: "unavailable"; text: string; detail: string };
 
+export interface InferenceSummary {
+  id: string;
+  kind: "cv" | "nlp";
+  status: "succeeded" | "rejected_input" | "failed" | "not_ready" | "abstained";
+  model_version: string | null;
+  provenance_completeness: "complete" | "partial" | "legacy_partial";
+  created_at: string;
+}
+
 export interface Case {
   id: number;
   created_at: string;
@@ -138,6 +147,11 @@ export interface Case {
   report: CaseReport | null;
   flags: CaseFlag[];
   notes: Partial<Record<CaseField, string>>;
+  liver_confirmed?: boolean | null;
+  visibility_state?: string;
+  case_type?: string;
+  review_state?: string;
+  inferences?: InferenceSummary[];
 }
 
 export type CheckId = "file" | "resolution" | "colour" | "sharpness" | "exposure" | "layout" | "liver";
@@ -184,6 +198,10 @@ export interface ModelInfo {
   loaded: boolean;
   available: boolean;
   detail: string | null;
+  kind?: "cv" | "nlp" | null;
+  version?: string | null;
+  version_label?: string | null;
+  validation_status?: string | null;
 }
 
 export class ApiError extends Error {
@@ -269,11 +287,13 @@ export const api = {
     form.append("image", image);
     return request<ImageValidation>("/api/cases/validate", { method: "POST", body: form });
   },
-  createCase: (image: File, reportText: string, sameExam: boolean) => {
+  createCase: (image: File, reportText: string, sameExam: boolean, liverConfirmed = true) => {
     const form = new FormData();
     form.append("image", image);
     if (reportText.trim()) form.append("report_text", reportText);
     form.append("same_exam", String(sameExam && reportText.trim().length > 0));
+    // The server refuses a case without it (no model checks the organ); the button needs the tick.
+    form.append("liver_confirmed", String(liverConfirmed));
     return request<Case>("/api/cases", { method: "POST", body: form });
   },
   cases: (params: { flagged?: boolean; q?: string; limit?: number; offset?: number }) =>
