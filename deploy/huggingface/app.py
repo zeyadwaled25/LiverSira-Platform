@@ -8,7 +8,8 @@ serves the web app, on port 7860. Gradio itself is not used: the SDK only provid
 ``spaces.zero.ZeroGPUMiddleware`` does for this app what Gradio does for its own on ZeroGPU hardware.
 
 Space secrets: LIVERSIRA_BUNDLE_TOKEN (read access to the bundle), LIVERSIRA_DATABASE_URL (Neon),
-LIVERSIRA_JWT_SECRET (48 random characters). Generated and uploaded by make_space.py.
+LIVERSIRA_JWT_SECRET (48 random characters). Generated and uploaded by make_space.py. Optional, set by
+hand: LIVERSIRA_BOOTSTRAP_ADMIN_EMAIL and LIVERSIRA_BOOTSTRAP_ADMIN_PASSWORD create the first admin.
 """
 
 import json
@@ -70,6 +71,16 @@ def main() -> None:
     from liversira_api.migrate import upgrade_database
 
     upgrade_database(os.environ["LIVERSIRA_DATABASE_URL"])
+
+    # The first admin, from two Space secrets: created once if missing, never changed afterwards.
+    admin_email = os.environ.get("LIVERSIRA_BOOTSTRAP_ADMIN_EMAIL")
+    admin_password = os.environ.get("LIVERSIRA_BOOTSTRAP_ADMIN_PASSWORD")
+    if admin_email and admin_password:
+        from liversira_api.identity.provision_admin import ensure_admin
+
+        result = ensure_admin(os.environ["LIVERSIRA_DATABASE_URL"], admin_email,
+                              os.environ.get("LIVERSIRA_BOOTSTRAP_ADMIN_NAME", "admin"), admin_password)
+        print(f"Admin bootstrap: {result}", flush=True)
 
     import uvicorn
     from liversira_api.main import create_app

@@ -203,3 +203,21 @@ def test_old_tokens_without_a_version_are_refused():
     old = jwt.encode({"sub": str(user_id), "exp": 9999999999}, SECRET, algorithm="HS256")
     client.headers["Authorization"] = f"Bearer {old}"
     assert client.get("/api/auth/me").status_code == 401
+
+
+def test_the_start_up_admin_is_created_once_and_never_changes_an_existing_account(tmp_path):
+    from liversira_api.identity.provision_admin import ensure_admin
+    from liversira_api.migrate import upgrade_database
+
+    url = f"sqlite:///{tmp_path / 'boot.db'}"
+    upgrade_database(url)
+    assert ensure_admin(url, "admin@example.com", "admin", "short").startswith("not created")
+    assert ensure_admin(url, "Admin@example.com", "admin", PASSWORD).startswith("created SYSTEM_ADMIN")
+    # A restart with another password in the secret keeps the admin as it is.
+    assert ensure_admin(url, "admin@example.com", "admin", "different-pass-9") == "admin exists"
+    client = TestClient(create_app(Settings(database_url=url, jwt_secret=SECRET), FakeModels()))
+    r = client.post("/api/auth/login", json={"email": "admin@example.com", "password": PASSWORD, "role": "SYSTEM_ADMIN"})
+    assert r.status_code == 200, r.text
+    # Someone who signed up with that e-mail first is not promoted.
+    client.post("/api/auth/register", json={"email": "doc@example.com", "full_name": "Dana", "password": PASSWORD})
+    assert ensure_admin(url, "doc@example.com", "admin", PASSWORD) == "not created: doc@example.com is already a DOCTOR account"

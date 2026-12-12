@@ -45,6 +45,26 @@ def provision(db, email: str, name: str, password: str) -> tuple[User, bool]:
     return user, created
 
 
+def ensure_admin(database_url: str, email: str, name: str, password: str) -> str:
+    """At start-up (Space secrets LIVERSIRA_BOOTSTRAP_ADMIN_EMAIL and _PASSWORD): create the admin once.
+
+    Unlike ``provision`` it never changes an existing account: an admin that already exists keeps the
+    password it has now (changing the secret later does nothing), and an existing doctor or patient
+    account with that e-mail is not promoted. Returns what happened, for the log (never the password).
+    """
+    database = Database(database_url)
+    with database.sessions() as db:
+        user = db.scalar(select(User).where(func.lower(User.email) == email.lower()))
+        if user is not None:
+            return ("admin exists" if user.primary_role == SYSTEM_ADMIN
+                    else f"not created: {email} is already a {user.primary_role} account")
+        try:
+            user, _ = provision(db, email, name, password)
+        except ValueError as exc:
+            return f"not created: {exc}"
+    return f"created SYSTEM_ADMIN account {user.id} ({user.email})"
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--email", required=True)
