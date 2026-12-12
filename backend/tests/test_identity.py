@@ -221,3 +221,24 @@ def test_the_start_up_admin_is_created_once_and_never_changes_an_existing_accoun
     # Someone who signed up with that e-mail first is not promoted.
     client.post("/api/auth/register", json={"email": "doc@example.com", "full_name": "Dana", "password": PASSWORD})
     assert ensure_admin(url, "doc@example.com", "admin", PASSWORD) == "not created: doc@example.com is already a DOCTOR account"
+
+
+def test_a_demo_doctor_is_verified_at_start_up_without_a_licence(tmp_path):
+    from liversira_api.identity.demo_verify import demo_verify_all
+    from liversira_api.migrate import upgrade_database
+
+    url = f"sqlite:///{tmp_path / 'demo.db'}"
+    upgrade_database(url)
+    client = TestClient(create_app(Settings(database_url=url, jwt_secret=SECRET), FakeModels()))
+    assert "no doctor account" in demo_verify_all(url, "doc@example.com")[0]
+    token = client.post("/api/auth/register", json={"email": "doc@example.com", "full_name": "Dana",
+                                                     "password": PASSWORD}).json()["access_token"]
+    client.post("/api/auth/register", json={"email": "pat@example.com", "full_name": "Pat", "password": PASSWORD,
+                                            "role": "PATIENT"})
+    assert demo_verify_all(url, " doc@example.com , pat@example.com") == [
+        "doc@example.com: verified (demo)",
+        "pat@example.com: no doctor account with this e-mail yet (sign up as a doctor, then restart)"]
+    assert demo_verify_all(url, "doc@example.com") == ["doc@example.com: already verified"]
+    profile = client.get("/api/doctor/profile", headers={"Authorization": f"Bearer {token}"}).json()
+    assert profile["verification_status"] == "APPROVED" and profile["license_number"].startswith("DEMO-")
+    assert [h["event"] for h in profile["history"]] == ["submit", "approve"]

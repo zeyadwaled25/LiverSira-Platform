@@ -147,6 +147,11 @@ The log shows `Admin bootstrap: created ...`. It runs once: an existing admin is
 existing doctor or patient account with that e-mail is not promoted. Delete the password secret
 afterwards; to change the password later, use `python -m liversira_api.identity.provision_admin`.
 
+**A verified doctor for testing, without a licence.** Set the Space variable
+`LIVERSIRA_DEMO_VERIFIED_DOCTORS` to the doctor's e-mail (several: separated by commas). The doctor
+signs up first; at the next restart the account is verified, with licence fields that say "Demo",
+and the audit trail records `doctor.verification.demo`. Leave it unset on anything but the demo.
+
 The patient features (patients, doctor-patient links, consent, patient reports) are **off in
 production** by default. The Hugging Face Space is the graduation demo (test patients only), so its
 `app.py` turns them on; set the Space variable **`LIVERSIRA_PHASE2_REGISTRY=false`** to turn them

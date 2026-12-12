@@ -9,7 +9,8 @@ serves the web app, on port 7860. Gradio itself is not used: the SDK only provid
 
 Space secrets: LIVERSIRA_BUNDLE_TOKEN (read access to the bundle), LIVERSIRA_DATABASE_URL (Neon),
 LIVERSIRA_JWT_SECRET (48 random characters). Generated and uploaded by make_space.py. Optional, set by
-hand: LIVERSIRA_BOOTSTRAP_ADMIN_EMAIL and LIVERSIRA_BOOTSTRAP_ADMIN_PASSWORD create the first admin.
+hand: LIVERSIRA_BOOTSTRAP_ADMIN_EMAIL and LIVERSIRA_BOOTSTRAP_ADMIN_PASSWORD create the first admin;
+the variable LIVERSIRA_DEMO_VERIFIED_DOCTORS (e-mails) marks those doctors verified for the demo.
 """
 
 import json
@@ -81,6 +82,14 @@ def main() -> None:
         result = ensure_admin(os.environ["LIVERSIRA_DATABASE_URL"], admin_email,
                               os.environ.get("LIVERSIRA_BOOTSTRAP_ADMIN_NAME", "admin"), admin_password)
         print(f"Admin bootstrap: {result}", flush=True)
+
+    # Demo only: doctors to mark as verified without a licence (Space variable, comma-separated e-mails).
+    demo_doctors = os.environ.get("LIVERSIRA_DEMO_VERIFIED_DOCTORS")
+    if demo_doctors:
+        from liversira_api.identity.demo_verify import demo_verify_all
+
+        for line in demo_verify_all(os.environ["LIVERSIRA_DATABASE_URL"], demo_doctors):
+            print(f"Demo verification: {line}", flush=True)
 
     import uvicorn
     from liversira_api.main import create_app
