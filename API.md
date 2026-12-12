@@ -77,6 +77,12 @@ routes need `Authorization: Bearer <token>`, and each user sees only their own c
 | POST | `/api/care/invitations/accept` | Phase 2, a signed-in PATIENT accepts a new invitation to their own record |
 | GET | `/api/me/care-links` · POST `/api/me/care-links/{id}/revoke` | Phase 2, PATIENT: their doctors; remove a doctor's access |
 | GET · POST | `/api/me/consents` | Phase 2, PATIENT: consent history; grant or withdraw (`{status, version}`), a new row each time |
+| GET | `/api/cases/{id}/review` | The case's reviews, decisions, patient report and `publish_blockers` (the case's doctor; a patient's case needs care access) |
+| POST | `/api/cases/{id}/reviews` | `{acknowledged_flags, interpretation, next_action}`: a new review (append-only). Works on private research cases too |
+| POST | `/api/cases/{id}/decisions` | `{kind: MANUAL_REVIEW\|NO_FURTHER_ACTION\|FOLLOW_UP\|REFER, rationale}` (append-only) |
+| POST | `/api/cases/{id}/patient-report/revisions` | Phase 2, a patient's case: `{body, reason?}`, a new revision each time; a correction after publishing needs `reason` |
+| POST | `/api/cases/{id}/patient-report/publish` | Phase 2: release the newest revision. 409 with `blockers` without a review acknowledging every flag, or without a usable image result and no MANUAL_REVIEW decision |
+| GET | `/api/me/examinations` · `/api/me/examinations/{id}` | Phase 2, PATIENT: their examinations with a neutral status, and the published report only (an allowlist: never AI output) |
 | GET | `/api/admin/audit` | SYSTEM_ADMIN: the audit trail, newest first: `action`, `actor_user_id`, `target_type`, `target_id` |
 | GET | `/api/auth/me/export` | A zip of the user's own data: account, cases (review content, report, inference records, image) and legacy predictions |
 | DELETE | `/api/auth/me` | `{password}` → 204. Deletes the account with all its cases, images, reports, records and predictions. 401 on a wrong password |
@@ -137,6 +143,16 @@ DECLINED | CANCELLED | EXPIRED (lazily, when read) and ACTIVE → ENDED (doctor)
 `consent_records` are append-only and versioned (`v1-draft` until the consent text is approved); the
 newest `care_link_access` row decides. A doctor sees a patient only with an ACTIVE link of their own,
 GRANTED consent and an APPROVED verification (`policies/patients.py`); anything else is a 404 at once.
+
+## Review and patient reports (audit Slice 6)
+
+`clinical_reviews` and `clinical_decisions` are append-only; a review moves the case's `review_state`
+from NOT_STARTED to REVIEWED, publishing to RELEASED. `POST /api/cases` takes an optional `patient_id`
+(Phase 2): the case is then a patient's examination (`case_type` patient, `visibility_state` CARE_TEAM,
+never deleted by the demo retention nor by its doctor) and its doctor sees it only while the care link
+and consent are open. `patient_reports` hold the status and the published revision; `report_revisions`
+are append-only (decision D-09). Patients read `/api/me/examinations`, built from an allowlist
+(`PatientExamination`): a test checks that no AI field name or result ever appears in a patient answer.
 
 ## Inference records (audit Slice 1)
 

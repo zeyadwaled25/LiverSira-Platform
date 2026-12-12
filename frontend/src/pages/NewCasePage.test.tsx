@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { api, type ImageValidation } from "../api";
+import { AuthProvider } from "../auth";
 import { CaseDraftProvider } from "../caseDraft";
 import { I18nProvider } from "../i18n";
 import NewCasePage from "./NewCasePage";
@@ -37,9 +38,11 @@ function setup() {
   render(
     <I18nProvider lang="en">
       <MemoryRouter>
-        <CaseDraftProvider>
-          <NewCasePage />
-        </CaseDraftProvider>
+        <AuthProvider>
+          <CaseDraftProvider>
+            <NewCasePage />
+          </CaseDraftProvider>
+        </AuthProvider>
       </MemoryRouter>
     </I18nProvider>,
   );
@@ -115,5 +118,5 @@ test("the liver confirmation and the data attestation are sent with the case", a
   await act(async () => {
     fireEvent.click(analyse());
   });
-  expect(create).toHaveBeenCalledWith(expect.any(File), "", expect.any(Boolean), true, true);
+  expect(create).toHaveBeenCalledWith(expect.any(File), "", expect.any(Boolean), true, true, null);
 });

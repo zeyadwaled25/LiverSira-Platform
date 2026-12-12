@@ -1186,3 +1186,11 @@ form label {
 .break {
   word-break: break-all;
 }
+
+.pre-wrap {
+  white-space: pre-wrap;
+}
+
+.review-panel h3 {
+  margin-top: 1.25rem;
+}

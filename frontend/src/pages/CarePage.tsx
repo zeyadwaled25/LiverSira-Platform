@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { api, ApiError, type Consents, type MyCareLink } from "../api";
+import { api, ApiError, type Consents, type Examination, type MyCareLink } from "../api";
 import { hasKey, useI18n } from "../i18n";
 
 /** The patient's own care links and consent (audit Slice 5; Phase 2, synthetic data only). */
@@ -8,14 +8,17 @@ export default function CarePage() {
   const [links, setLinks] = useState<MyCareLink[] | null>(null);
   const [consents, setConsents] = useState<Consents | null>(null);
   const [token, setToken] = useState("");
+  const [exams, setExams] = useState<Examination[] | null>(null);
+  const [open, setOpen] = useState<Examination | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    Promise.all([api.myCareLinks(), api.myConsents()])
-      .then(([l, c]) => {
+    Promise.all([api.myCareLinks(), api.myConsents(), api.myExaminations()])
+      .then(([l, c, e]) => {
         setLinks(l);
         setConsents(c);
+        setExams(e);
       })
       .catch((e) => setError(e instanceof ApiError ? e.message : t("common.error")));
   }, [t]);
@@ -53,6 +56,41 @@ export default function CarePage() {
           {error}
         </div>
       )}
+      <section className="card about-card">
+        <h2>{t("care.examinations")}</h2>
+        {exams && exams.length === 0 && <p className="muted">{t("care.noExaminations")}</p>}
+        <ul className="stack">
+          {exams?.map((exam) => (
+            <li key={exam.id} className="row">
+              <span>{dateTime(exam.examined_at)}</span>
+              <bdi className="muted small">{exam.doctor_name}</bdi>
+              <span className={`status-pill${exam.status === "REPORT_AVAILABLE" ? " ok" : ""}`}>
+                {t(exam.status === "REPORT_AVAILABLE" ? "care.reportAvailable" : "care.inProgress")}
+              </span>
+              {exam.status === "REPORT_AVAILABLE" && (
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={() => run(async () => setOpen(await api.myExamination(exam.id)))}
+                >
+                  {t("care.readReport")}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+        {open?.report && (
+          <article className="card" aria-label={t("care.report")}>
+            <p className="muted small">
+              {dateTime(open.report.published_at)}
+              {open.report.corrected && ` · ${t("care.corrected")}`}
+            </p>
+            <p className="pre-wrap">
+              <bdi>{open.report.body}</bdi>
+            </p>
+          </article>
+        )}
+      </section>
       <section className="card about-card">
         <h2>{t("care.doctors")}</h2>
         {links && links.length === 0 && <p className="muted">{t("care.none")}</p>}

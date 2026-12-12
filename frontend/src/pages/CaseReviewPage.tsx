@@ -5,6 +5,7 @@ import { useCaseDraft } from "../caseDraft";
 import FlagBanner, { NotComparedNote } from "../components/FlagBanner";
 import ImageCard from "../components/ImageCard";
 import ReportCard from "../components/ReportCard";
+import ReviewPanel from "../components/ReviewPanel";
 import { useI18n } from "../i18n";
 
 type Tab = "image" | "report";
@@ -154,6 +155,8 @@ export default function CaseReviewPage() {
           <ReportCard data={data} onAddReport={() => reopen(true)} />
         </div>
       </div>
+
+      <ReviewPanel data={data} />
 
       <p className="muted small foot-note">{t("case.footNote")}</p>
     </div>

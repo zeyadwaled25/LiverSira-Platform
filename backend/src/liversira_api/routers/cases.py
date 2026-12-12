@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile, status
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from liversira_api import audit
 
@@ -18,8 +18,10 @@ from liversira_api.ai.adapter import ModelUnavailable, cv_record, nlp_record
 from liversira_api.cases import build_case
 from liversira_api.deps import ActorDep, CorrelationDep, DbDep, ModelsDep, SettingsDep
 from liversira_api.inferences import add_inference
-from liversira_api.models import Case
+from liversira_api.identity.patients import accessible_patient_ids, care_access_for, doctor_link
+from liversira_api.models import Case, PatientProfile
 from liversira_api.policies import Actor, forbidden, not_found, require
+from liversira_api.policies.patients import has_care_access
 from liversira_api.policies.cases import (
     can_create_research_case,
     can_delete_case,
@@ -59,7 +61,8 @@ def validate(actor: ActorDep, settings: SettingsDep,
 def case_out(row: Case) -> dict:
     return {"id": row.id, "created_at": row.created_at, **row.content, "liver_confirmed": row.liver_confirmed,
             "visibility_state": row.visibility_state, "case_type": row.case_type, "review_state": row.review_state,
-            "data_attestation": row.data_attestation, "expires_at": row.expires_at, "inferences": row.inferences}
+            "data_attestation": row.data_attestation, "expires_at": row.expires_at, "inferences": row.inferences,
+            "patient_id": row.patient_id}
 
 
 def validation_record(checks: dict, liver_confirmed: bool) -> dict:
@@ -84,6 +87,9 @@ def create_case(actor: ActorDep, request: Request, db: DbDep, models: ModelsDep,
                                                                         "are synthetic or de-identified. Required "
                                                                         "(MVP-1: no identifiable patient data)")
                                                   ] = False,
+                patient_id: Annotated[int | None, Form(description="Phase 2: the patient this examination is for. "
+                                                                   "Needs a verified doctor with an active care "
+                                                                   "link and consent; 404 otherwise")] = None,
                 ) -> dict:
     """Analyse a case and save it. The image must pass the checks of ``/validate`` (422 otherwise),
     and ``liver_confirmed`` must be true (422 otherwise). The report is optional; without ``same_exam``
@@ -103,6 +109,15 @@ def create_case(actor: ActorDep, request: Request, db: DbDep, models: ModelsDep,
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, LIVER_REQUIRED)
     if not deidentified_confirmed:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, ATTESTATION_REQUIRED)
+    link = None
+    if patient_id is not None:
+        # Phase 2 only (synthetic patients); refused before any model runs.
+        patient = db.get(PatientProfile, patient_id) if settings.phase2_registry else None
+        link = doctor_link(db, actor.user_id, patient_id) if patient is not None else None
+        if patient is None or not has_care_access(actor, patient, link):
+            audit.record(db, "case.create", actor=actor, outcome=audit.DENIED, request=request, target_type="patient",
+                         target_id=patient_id, details={"reason": "no_care_access"}, commit=True)
+            raise not_found("Patient not found")
     report_text = report_text if report_text and report_text.strip() else None
     if report_text is not None and len(report_text) > settings.max_report_chars:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -142,6 +157,10 @@ def create_case(actor: ActorDep, request: Request, db: DbDep, models: ModelsDep,
         content=content, liver_confirmed=True, data_attestation=ATTESTATION, created_at=now,
         expires_at=expiry_for(now, settings.demo_retention_days),
     )
+    if link is not None:
+        # A patient's examination: seen by the care team, never deleted by the demo retention (D-08).
+        row.patient_id, row.care_link_id = patient_id, link.id
+        row.case_type, row.visibility_state, row.expires_at = "patient", "CARE_TEAM", None
     # The stored copy has no metadata (EXIF, text chunks); the model read the upload itself (F-04).
     stored, width, height = strip_metadata(picture)
     get_storage().save(row, stored, CASE_FORMATS[picture.format], image_sha, actor.user_id, True, width, height)
@@ -153,7 +172,7 @@ def create_case(actor: ActorDep, request: Request, db: DbDep, models: ModelsDep,
     db.flush()
     audit.record(db, "case.create", actor=actor, target_type="case", target_id=row.id, request=request,
                  details={"inferences": [i.id for i in row.inferences], "image_status": row.image_status,
-                          "report_status": row.report_status})
+                          "report_status": row.report_status, "patient_id": row.patient_id})
     db.commit()
     db.refresh(row)
     return case_out(row)
@@ -166,9 +185,11 @@ def list_cases(actor: ActorDep, db: DbDep,
                q: Annotated[str | None, Query(max_length=120, description="Search the image file name")] = None,
                limit: Annotated[int, Query(ge=1, le=100)] = 20,
                offset: Annotated[int, Query(ge=0)] = 0) -> CasePage:
-    """The signed-in doctor's cases, newest first."""
+    """The signed-in doctor's cases, newest first: research cases, and patients' cases while the care
+    link and consent are open."""
     require(can_list_own_cases(actor), forbidden(DOCTORS_ONLY))
-    where = [Case.user_id == actor.user_id]
+    where = [Case.user_id == actor.user_id,
+             or_(Case.patient_id.is_(None), Case.patient_id.in_(accessible_patient_ids(db, actor)))]
     if flagged is not None:
         where.append(Case.flag_count > 0 if flagged else Case.flag_count == 0)
     if q:
@@ -185,9 +206,10 @@ def escape_like(text: str) -> str:
 
 
 def _own(db, actor: Actor, case_id: int, allowed=can_read_case) -> Case:
-    """The case if the policy allows it; otherwise a 404 that does not say whether it exists."""
+    """The case if the policy allows it; otherwise a 404 that does not say whether it exists. A
+    patient's case also needs care access now (an active link and consent)."""
     row = db.get(Case, case_id)
-    require(row is not None and allowed(actor, row), not_found("Case not found"))
+    require(row is not None and allowed(actor, row, care_access_for(db, actor, row)), not_found("Case not found"))
     return row
 
 

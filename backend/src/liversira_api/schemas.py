@@ -149,6 +149,9 @@ class CaseSummary(BaseModel):
     flag_count: int
     flag_fields: list[str]
     expires_at: datetime | None = Field(default=None, description="When the demo retention deletes the case")
+    case_type: str = "research"
+    review_state: str = "NOT_STARTED"
+    patient_id: int | None = None
 
 
 class InferenceSummary(BaseModel):
@@ -196,6 +199,7 @@ class CaseOut(BaseModel):
     expires_at: datetime | None = Field(default=None, description="When the demo retention deletes the case")
     inferences: list[InferenceSummary] = Field(default_factory=list,
                                                description="The immutable AI inference records of this case")
+    patient_id: int | None = Field(default=None, description="Phase 2: the patient's case; null for research cases")
 
 
 class CasePage(BaseModel):

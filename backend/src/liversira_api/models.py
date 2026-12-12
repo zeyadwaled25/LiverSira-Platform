@@ -99,6 +99,12 @@ class Case(Base):
     # retention deletes the case (null: kept until the owner deletes it).
     data_attestation: Mapped[str | None] = mapped_column(String(48), nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    # Slice 6 (migration 0007, Phase 2): a case made for a patient through a care link. Null on research
+    # cases, which no patient ever sees.
+    patient_id: Mapped[int | None] = mapped_column(ForeignKey("patient_profiles.id", ondelete="RESTRICT"),
+                                                   nullable=True, index=True)
+    care_link_id: Mapped[int | None] = mapped_column(ForeignKey("care_links.id", ondelete="SET NULL"),
+                                                     nullable=True)
 
     user: Mapped[User] = relationship(back_populates="cases")
     asset: Mapped["ImageAsset | None"] = relationship(back_populates="case", cascade="all, delete-orphan",
@@ -357,3 +363,75 @@ class CareLink(Base):
     end_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
     patient: Mapped[PatientProfile] = relationship(back_populates="care_links")
+
+
+class ClinicalReview(Base):
+    """A doctor's review of a case (audit Slice 6): which review flags were acknowledged, the doctor's
+    own interpretation and the next action. Append-only: a new review is a new row; the newest counts."""
+
+    __tablename__ = "clinical_reviews"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("cases.id", ondelete="CASCADE"), index=True)
+    reviewer_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    acknowledged_flags: Mapped[list[str]] = mapped_column(JSON, default=list)
+    interpretation: Mapped[str] = mapped_column(Text)
+    next_action: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ClinicalDecision(Base):
+    """A recorded decision about a case (audit Slice 6), with its rationale. Append-only.
+    ``MANUAL_REVIEW``: the doctor reviewed the case without a usable AI result (it failed or was
+    refused), which is what allows a patient report to be published in that case."""
+
+    __tablename__ = "clinical_decisions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("cases.id", ondelete="CASCADE"), index=True)
+    decided_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    rationale: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class PatientReport(Base):
+    """The report a patient may read for a case (audit Slice 6): DRAFT until published. Its text is
+    in ``ReportRevision`` rows (append-only, decision D-09); ``published_revision_id`` is the one the
+    patient sees. A correction is a new revision, published again."""
+
+    __tablename__ = "patient_reports"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("cases.id", ondelete="CASCADE"), unique=True)
+    patient_id: Mapped[int] = mapped_column(ForeignKey("patient_profiles.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(16))  # DRAFT or PUBLISHED
+    created_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    published_revision_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    revisions: Mapped[list["ReportRevision"]] = relationship(back_populates="report", cascade="all, delete-orphan",
+                                                             order_by="ReportRevision.revision_no")
+
+
+class ReportRevision(Base):
+    __tablename__ = "report_revisions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    patient_report_id: Mapped[int] = mapped_column(ForeignKey("patient_reports.id", ondelete="CASCADE"), index=True)
+    revision_no: Mapped[int] = mapped_column(Integer)
+    body: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str | None] = mapped_column(String(500), nullable=True)  # required for a correction
+    author_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    report: Mapped[PatientReport] = relationship(back_populates="revisions")
+
+
+for _model, _what in ((ClinicalReview, "clinical reviews"), (ClinicalDecision, "clinical decisions"),
+                      (ReportRevision, "report revisions")):
+    def _refuse(mapper, connection, target, what=_what) -> None:
+        raise ImmutableRecordError(f"{what} are append-only: add a new one instead")
+
+    event.listen(_model, "before_update", _refuse)

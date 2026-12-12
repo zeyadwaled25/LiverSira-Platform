@@ -160,6 +160,8 @@ export interface Case {
   case_type?: string;
   review_state?: string;
   inferences?: InferenceSummary[];
+  /** Phase 2: the patient this examination is for (null for a private research case). */
+  patient_id?: number | null;
 }
 
 export type CheckId = "file" | "resolution" | "colour" | "sharpness" | "exposure" | "layout" | "liver";
@@ -330,6 +332,46 @@ export interface Consents {
   version: string;
 }
 
+export type NextAction = "none" | "follow_up" | "further_imaging" | "refer" | "discuss";
+export type DecisionKind = "MANUAL_REVIEW" | "NO_FURTHER_ACTION" | "FOLLOW_UP" | "REFER";
+
+export interface ReviewState {
+  case_id: number;
+  review_state: string;
+  flag_codes: string[];
+  reviews: {
+    id: number;
+    reviewer_user_id: number | null;
+    acknowledged_flags: string[];
+    interpretation: string;
+    next_action: NextAction;
+    created_at: string;
+  }[];
+  decisions: {
+    id: number;
+    decided_by_user_id: number | null;
+    kind: DecisionKind;
+    rationale: string;
+    created_at: string;
+  }[];
+  patient_report: {
+    status: "DRAFT" | "PUBLISHED";
+    published_at: string | null;
+    published_revision_no: number | null;
+    revisions: { id: number; revision_no: number; body: string; reason: string | null; created_at: string }[];
+  } | null;
+  publish_blockers: string[];
+}
+
+/** What a patient sees of an examination: never the AI output. */
+export interface Examination {
+  id: number;
+  examined_at: string;
+  status: "IN_PROGRESS" | "REPORT_AVAILABLE";
+  doctor_name: string;
+  report: { body: string; published_at: string; revision_no: number; corrected: boolean } | null;
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -353,6 +395,8 @@ export function setUnauthorizedHandler(handler: () => void) {
 function errorMessage(status: number, body: unknown): string {
   const detail = (body as { detail?: unknown } | null)?.detail;
   if (typeof detail === "string") return detail;
+  const message = (detail as { message?: unknown } | null)?.message;
+  if (typeof message === "string") return message;
   if (Array.isArray(detail)) {
     // FastAPI validation errors: [{loc: [...], msg: "..."}]
     return detail
@@ -420,7 +464,14 @@ export const api = {
       body: form,
     });
   },
-  createCase: (image: File, reportText: string, sameExam: boolean, liverConfirmed = true, deidentified = true) => {
+  createCase: (
+    image: File,
+    reportText: string,
+    sameExam: boolean,
+    liverConfirmed = true,
+    deidentified = true,
+    patientId: number | null = null,
+  ) => {
     const form = new FormData();
     form.append("image", image);
     if (reportText.trim()) form.append("report_text", reportText);
@@ -429,6 +480,7 @@ export const api = {
     form.append("liver_confirmed", String(liverConfirmed));
     // MVP-1: synthetic or de-identified data only; the server records this and refuses a case without it.
     form.append("deidentified_confirmed", String(deidentified));
+    if (patientId !== null) form.append("patient_id", String(patientId));
     return request<Case>("/api/cases", { method: "POST", body: form });
   },
   cases: (params: { flagged?: boolean; q?: string; limit?: number; offset?: number }) =>
@@ -514,6 +566,25 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ status, version }),
     }),
+  review: (caseId: number) => request<ReviewState>(`/api/cases/${caseId}/review`),
+  addReview: (
+    caseId: number,
+    body: { acknowledged_flags: string[]; interpretation: string; next_action: NextAction },
+  ) => request<ReviewState>(`/api/cases/${caseId}/reviews`, { method: "POST", body: JSON.stringify(body) }),
+  addDecision: (caseId: number, kind: DecisionKind, rationale: string) =>
+    request<ReviewState>(`/api/cases/${caseId}/decisions`, {
+      method: "POST",
+      body: JSON.stringify({ kind, rationale }),
+    }),
+  addReportRevision: (caseId: number, body: string, reason: string | null) =>
+    request<ReviewState>(`/api/cases/${caseId}/patient-report/revisions`, {
+      method: "POST",
+      body: JSON.stringify({ body, reason }),
+    }),
+  publishReport: (caseId: number) =>
+    request<ReviewState>(`/api/cases/${caseId}/patient-report/publish`, { method: "POST" }),
+  myExaminations: () => request<Examination[]>("/api/me/examinations"),
+  myExamination: (caseId: number) => request<Examination>(`/api/me/examinations/${caseId}`),
   exportMe: async () => (await send("/api/auth/me/export")).blob(),
   deleteMe: (password: string) =>
     request<void>("/api/auth/me", {

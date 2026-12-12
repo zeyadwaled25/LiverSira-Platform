@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from liversira_api.config import Settings, get_settings
 from liversira_api.db import Database
 from liversira_api.ratelimit import RateLimiter
-from liversira_api.routers import admin, auth, care, cases, predictions, verification
+from liversira_api.routers import admin, auth, care, cases, predictions, review, verification
 from liversira_api.services import ModelService, Models
 
 log = logging.getLogger(__name__)
@@ -108,6 +108,7 @@ def create_app(settings: Settings | None = None, models: Models | None = None) -
     app.include_router(admin.router)
     app.include_router(verification.router)
     app.include_router(care.router)
+    app.include_router(review.router)
     app.include_router(cases.router)
     app.include_router(predictions.router)
     if settings.static_dir:

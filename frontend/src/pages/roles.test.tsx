@@ -93,6 +93,7 @@ test("a patient lands on their care page and has no case screens", async () => {
     history: [],
     version: "v1-draft",
   });
+  vi.spyOn(api, "myExaminations").mockResolvedValue([]);
   const revoke = vi.spyOn(api, "revokeCareLink").mockResolvedValue({} as never);
   await renderAs({ ...base, role: "PATIENT", features: { phase2_registry: true } });
   expect(screen.getByRole("heading", { name: "My care" })).toBeInTheDocument();

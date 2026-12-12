@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, ApiError } from "../api";
+import { api, ApiError, type Patient } from "../api";
+import { useAuth } from "../auth";
 import { useCaseDraft } from "../caseDraft";
 import { useI18n } from "../i18n";
 import CameraDialog from "../components/CameraDialog";
@@ -29,6 +30,18 @@ export default function NewCasePage() {
   const [liverConfirmed, setLiverConfirmed] = useState(false);
   const [deidentified, setDeidentified] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
+  // Phase 2: a verified doctor may file the examination under a linked (synthetic) patient.
+  const { can } = useAuth();
+  const canUsePatients = can("patients:invite");
+  const [patients, setPatients] = useState<Patient[]>([]);
+  const [patientId, setPatientId] = useState<number | null>(null);
+  useEffect(() => {
+    if (!canUsePatients) return;
+    api
+      .patients()
+      .then((list) => setPatients(list.filter((p) => p.access)))
+      .catch(() => setPatients([]));
+  }, [canUsePatients]);
   const closeCamera = useCallback(() => setCameraOpen(false), []);
   const imageInput = useRef<HTMLInputElement>(null);
   const cameraInput = useRef<HTMLInputElement>(null);
@@ -133,7 +146,14 @@ export default function NewCasePage() {
     if (!draft.file || !canAnalyse) return;
     setPhase({ kind: "loading" });
     try {
-      const created = await api.createCase(draft.file, draft.report, draft.sameExam, liverConfirmed, deidentified);
+      const created = await api.createCase(
+        draft.file,
+        draft.report,
+        draft.sameExam,
+        liverConfirmed,
+        deidentified,
+        patientId,
+      );
       navigate(`/cases/${created.id}`);
     } catch (err) {
       if (err instanceof ApiError && (err.status === 415 || err.status === 422)) {
@@ -341,6 +361,22 @@ export default function NewCasePage() {
             <strong>{t("new.deidentified")}</strong>
           </span>
         </label>
+        {patients.length > 0 && (
+          <label className="stack small">
+            {t("new.patient")}
+            <select
+              value={patientId ?? ""}
+              onChange={(e) => setPatientId(e.target.value ? Number(e.target.value) : null)}
+            >
+              <option value="">{t("new.noPatient")}</option>
+              {patients.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.public_ref} · {p.display_name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div className="action-row">
           <button type="button" className="btn primary" disabled={!canAnalyse} onClick={analyse}>
             {t("new.analyse")}

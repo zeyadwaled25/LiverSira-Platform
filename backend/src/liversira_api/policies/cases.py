@@ -27,10 +27,10 @@ def can_read_case(actor: Actor, case, care_access: bool = False) -> bool:
     return actor.verified_doctor and care_access
 
 
-def can_delete_case(actor: Actor, case) -> bool:
+def can_delete_case(actor: Actor, case, care_access: bool = False) -> bool:
     # A patient-associated case is part of a clinical record: it follows the retention policy (D-08),
     # not a delete button.
-    return can_read_case(actor, case) and getattr(case, "patient_id", None) is None
+    return can_read_case(actor, case, care_access) and getattr(case, "patient_id", None) is None
 
 
 def can_review_case(actor: Actor, case, care_access: bool = False) -> bool:

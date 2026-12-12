@@ -101,3 +101,25 @@ def record_consent(db: Session, patient: PatientProfile, purpose: str, status: s
                         recorded_by_user_id=by_user_id)
     db.add(row)
     return row
+
+
+def care_access_for(db: Session, actor, case) -> bool:
+    """Whether ``actor`` has care access to ``case``'s patient now (False for research cases)."""
+    from liversira_api.policies.patients import has_care_access
+
+    if getattr(case, "patient_id", None) is None:
+        return False
+    patient = db.get(PatientProfile, case.patient_id)
+    link = doctor_link(db, actor.user_id, case.patient_id)
+    return patient is not None and has_care_access(actor, patient, link)
+
+
+def accessible_patient_ids(db: Session, actor) -> list[int]:
+    """The patients ``actor`` (a doctor) may open now."""
+    from liversira_api.policies.patients import has_care_access
+
+    if not actor.verified_doctor:
+        return []
+    links = db.scalars(select(CareLink).where(CareLink.doctor_user_id == actor.user_id,
+                                              CareLink.status == LINK_ACTIVE)).all()
+    return [link.patient_id for link in links if has_care_access(actor, link.patient, link)]
