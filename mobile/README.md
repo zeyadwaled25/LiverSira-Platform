@@ -37,6 +37,15 @@ EXPO_PUBLIC_API_URL=http://192.168.1.20:8000 npx expo start
 `npx expo start --web` opens the same app in a browser, which is handy for a quick look; the
 camera, secure storage and pinch zoom only behave like the real thing on a phone.
 
+## Android .apk without an Expo account
+
+GitHub Actions builds an `.apk` on every change to `mobile/` on `main`
+([android-apk.yml](../.github/workflows/android-apk.yml)), and you can start one by hand from the
+Actions tab (**android-apk → Run workflow**). Each build is a pre-release on the repository's
+**Releases** page: open it on the phone, download the `.apk` and allow "Install unknown apps".
+It is signed with the fixed debug key, so a newer build installs over an older one; for the
+Play Store, build with EAS below.
+
 ## Build installable apps (EAS)
 
 Builds run on Expo's servers, so the iPhone build does not need a Mac. You need a free Expo
