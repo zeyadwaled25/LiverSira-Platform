@@ -10,17 +10,15 @@ import { useI18n } from "../../lib/i18n";
 import { label } from "../../lib/text";
 import { colors, radius, space } from "../../lib/theme";
 import { useLoad } from "../../lib/useLoad";
-import { OfflineNote } from "../../components/OfflineNote";
 
 /** A verified doctor's patients and invitations (Phase 2, synthetic patients only). */
 export default function Patients() {
   const { t, dateTime, rtl } = useI18n();
   const { can } = useAuth();
   const allowed = can("patients:invite");
-  const { data: patients, savedAt, error: loadError, refreshing, refresh, reload } = useLoad(
+  const { data: patients, error: loadError, refreshing, refresh, reload } = useLoad(
     () => (allowed ? api.patients() : Promise.resolve([] as Patient[])),
     [allowed],
-    "patients",
   );
   const [form, setForm] = useState({ display_name: "", birth_year: "", sex: "" });
   const [invitation, setInvitation] = useState<Invitation | null>(null);
@@ -88,7 +86,6 @@ export default function Patients() {
       <Muted>{t("patients.lead")}</Muted>
       {message ? <Banner tone="action">{message}</Banner> : null}
       {error || loadError ? <Banner tone="flag">{(error ?? loadError)!}</Banner> : null}
-      <OfflineNote savedAt={savedAt} />
 
       <H2>{t("patients.list")}</H2>
       {!patients && !loadError && <SkeletonCard />}

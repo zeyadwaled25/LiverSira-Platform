@@ -1,5 +1,5 @@
 import { ApiError } from "../lib/api";
-import { loadOrSaved, offlineCache } from "../lib/offline";
+import { loadOrSaved, MAX_AGE_DAYS, offlineCache } from "../lib/offline";
 
 // The phone's files, in memory.
 jest.mock("expo-file-system", () => {
@@ -68,4 +68,15 @@ test("signing out deletes the saved screens", async () => {
   expect(await offlineCache.read("care")).not.toBeNull();
   await offlineCache.clear();
   expect(await offlineCache.read("care")).toBeNull();
+});
+
+test("a copy older than a week is not shown, and is deleted", async () => {
+  const day = 24 * 60 * 60 * 1000;
+  await offlineCache.write("dashboard", { cases: 3 }, new Date(Date.now() - (MAX_AGE_DAYS + 1) * day));
+  expect(await offlineCache.read("dashboard")).toBeNull();
+  await offlineCache.write("dashboard", { cases: 3 }, new Date(Date.now() - day));
+  expect((await offlineCache.read("dashboard"))?.data).toEqual({ cases: 3 });
+  // A copy dated in the future (a changed clock, or an edited file) is not trusted either.
+  await offlineCache.write("dashboard", { cases: 3 }, new Date(Date.now() + day));
+  expect(await offlineCache.read("dashboard")).toBeNull();
 });

@@ -18,10 +18,12 @@ English and Arabic (right to left, IBM Plex Sans Arabic) switch from Account wit
 (`LIVERSIRA_REMEMBER_DAYS` on the server); untick it on a shared phone and closing the app signs out.
 "Sign out everywhere" in Account ends every remembered sign-in of the account at once.
 
-**Offline**: each screen's last answer is saved in the app's private storage. With no connection,
-or while the demo server wakes up, the app opens with the remembered account and shows those copies,
-marked "You are offline" with the time they were saved. Nothing is sent offline: a new case, a review
-or a link needs the server. Case images may not show offline. The saved copies are deleted on sign-out.
+**Offline**, kept small on purpose: the account, the dashboard's counts and the first page of History,
+My care and My reports are saved in the app's private cache folder (not in iCloud or Google backups).
+With no connection, or while the demo server wakes up, the app opens with the remembered account and
+shows those copies, marked "You are offline" with the time they were saved. Copies older than 7 days are
+not shown. Case details, images, report text and patient records are never saved, and nothing is sent
+offline: a new case, a review or a link needs the server. Everything saved is deleted on sign-out.
 
 ## Run it on your phone (Expo Go)
 
@@ -45,6 +47,21 @@ EXPO_PUBLIC_API_URL=http://192.168.1.20:8000 npx expo start
 
 `npx expo start --web` opens the same app in a browser, which is handy for a quick look; the
 camera, secure storage and pinch zoom only behave like the real thing on a phone.
+
+## iPhone: add the app to the home screen
+
+Apple has no installable file like an `.apk`: a real iPhone app needs a paid Apple Developer account
+(TestFlight or the App Store). Until then, the same app runs in Safari and installs to the home screen,
+free. The Space serves it at **`/app`** (for the demo, https://zeyadwaled-liversira.hf.space/app):
+
+1. Open that address in **Safari** on the iPhone (a hint on the sign-in screen says what to do).
+2. Tap **Share**, then **Add to Home Screen**.
+3. Open **LiverSira** from the home screen: full screen, with its icon, like an installed app.
+
+The camera and photos work through Safari's picker. It is the same code as the Android app, built for
+the web with `npm run build:web` (into `dist/`, for the `/app` folder); the deploy workflow and the
+Docker image build it, and the API serves it next to the web app. In a browser the app calls the
+server it was opened from.
 
 ## Android .apk without an Expo account
 

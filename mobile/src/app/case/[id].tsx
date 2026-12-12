@@ -2,7 +2,6 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { DeidentifiedNote, FlagBanner, ImageCard, InfoNote, ReportCard } from "../../components/CaseParts";
-import { OfflineNote } from "../../components/OfflineNote";
 import { ReviewPanel } from "../../components/ReviewPanel";
 import { Banner, Button, Disclaimer, Loading, Muted, Row, Screen, Segmented, SkeletonCard } from "../../components/ui";
 import type { ImageSource } from "../../components/ZoomableImage";
@@ -11,7 +10,6 @@ import { useAuth } from "../../lib/auth";
 import { useCaseDraft } from "../../lib/caseDraft";
 import { confirm } from "../../lib/confirm";
 import { useI18n } from "../../lib/i18n";
-import { loadOrSaved } from "../../lib/offline";
 import { space } from "../../lib/theme";
 
 type Tab = "image" | "report";
@@ -23,19 +21,19 @@ export default function CaseReview() {
   const { user } = useAuth();
   const { clear, setImage, setReport, setSameExam } = useCaseDraft();
   // Kept with the case id they belong to, so opening another case never shows this one.
-  const [loaded, setLoaded] = useState<{ id: number; data: Case; savedAt: string | null } | null>(null);
+  const [loaded, setLoaded] = useState<{ id: number; data: Case } | null>(null);
   const [image, setImageSource] = useState<{ id: number; source: ImageSource } | null>(null);
   const [failed, setFailed] = useState<{ id: number; error: string } | null>(null);
   const data = loaded?.id === caseId ? loaded.data : null;
-  const savedAt = loaded?.id === caseId ? loaded.savedAt : null;
   const source = image?.id === caseId ? image.source : null;
   const error = failed?.id === caseId ? failed.error : null;
   const [tab, setTab] = useState<Tab>("image");
 
   useEffect(() => {
     let live = true;
-    loadOrSaved(`case:${caseId}`, () => api.getCase(caseId))
-      .then((c) => live && setLoaded({ id: caseId, ...c }))
+    api
+      .getCase(caseId)
+      .then((c) => live && setLoaded({ id: caseId, data: c }))
       .catch(
         (e) => live && setFailed({ id: caseId, error: e instanceof ApiError ? e.message : t("case.loadError") }),
       );
@@ -95,7 +93,6 @@ export default function CaseReview() {
   return (
     <View style={{ flex: 1 }}>
       <Screen>
-        <OfflineNote savedAt={savedAt} />
         <Muted>{t("case.saved", { date: dateTime(data.created_at) })}</Muted>
         {!mine && <InfoNote>{t("case.filedBy", { name: data.doctor_name ?? "" })}</InfoNote>}
         <FlagBanner data={data} onReveal={(field) => setTab(field === "image" ? "image" : "report")} />

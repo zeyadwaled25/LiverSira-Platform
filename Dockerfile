@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1.7
-# One image with the API, the frozen models (ml/) and the built web app, all on one port.
+# One image with the API, the frozen models (ml/), the built web app and the phone app's web version
+# (/app), all on one port.
 #
 #   docker compose up --build            # with PostgreSQL, http://localhost:8000
 #
@@ -16,6 +17,15 @@ RUN npm ci --no-audit --no-fund
 COPY --from=source /src/frontend/ ./
 RUN npm run build
 
+# The phone app's web version (mobile/), served at /app: an iPhone adds it to the home screen.
+FROM node:22-slim AS phone
+WORKDIR /phone
+COPY --from=source /src/mobile/package.json /src/mobile/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY --from=source /src/mobile/ ./
+ENV EXPO_NO_TELEMETRY=1
+RUN npm run build:web
+
 FROM python:3.12-slim
 # The CPU build of torch: a much smaller image, and no host here has a GPU.
 ARG TORCH_INDEX=https://download.pytorch.org/whl/cpu
@@ -28,6 +38,7 @@ RUN pip install ${TORCH_INDEX:+--extra-index-url "$TORCH_INDEX"} -e /app/ml
 COPY --from=source /src/backend /app/backend
 RUN pip install -e "/app/backend[postgres]"
 COPY --from=web /web/dist /app/web
+COPY --from=phone /phone/dist /app/web/app
 COPY --from=source --chmod=755 /src/deploy/start.sh /app/start.sh
 
 ENV LIVERSIRA_ENV=production \

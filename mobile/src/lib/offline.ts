@@ -1,10 +1,14 @@
-// Offline mode: the last answer of each screen is saved on the phone, and shown, marked with the time it
-// was saved, when the server cannot be reached (no connection, or the Space still waking up). Nothing is
-// sent offline: new cases, reviews and links need the server.
+// Offline mode, kept small on purpose: the account, the dashboard's counts and the first page of lists
+// (History, My care, My reports) are saved on the phone and shown, marked with the time they were saved,
+// when the server cannot be reached (no connection, or the Space still waking up). Case details, images,
+// report text and patient records are never saved: they need the server. Nothing is sent offline.
 //
-// Storage: one JSON file per screen in the app's private documents folder, with expo-file-system (already
-// used for case images). The data is a cache of server answers, read and written whole, so a key-value
-// file is enough; no database. It is deleted on sign-out, and at start-up when no sign-in was remembered.
+// Security:
+// - Only answers of the signed-in account's own requests are saved, under keys fixed in the code (no
+//   user input in a file name), and read back with JSON.parse: data, never code. Screens render it as text.
+// - The files are in the app's private cache folder (expo-file-system): other apps cannot read it, and
+//   it is not copied to iCloud or Google backups. A copy older than MAX_AGE_DAYS is ignored and deleted.
+// - Everything is deleted on sign-out, on the next sign-in, and at start-up when no sign-in was remembered.
 import { Directory, File as FsFile, Paths } from "expo-file-system";
 import { Platform } from "react-native";
 import { ApiError } from "./api";
@@ -18,20 +22,38 @@ export interface Saved<T> {
 const web = Platform.OS === "web";
 const WEB_PREFIX = "liversira.offline.";
 
-const folder = () => new Directory(Paths.document, "offline");
+/** Older copies are not shown: a week-old list is more misleading than none. */
+export const MAX_AGE_DAYS = 7;
+const MAX_AGE_MS = MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
+
+const folder = () => new Directory(Paths.cache, "offline");
 const fileFor = (key: string) => new FsFile(folder(), `${encodeURIComponent(key)}.json`);
 
 export const offlineCache = {
-  async read<T>(key: string): Promise<Saved<T> | null> {
+  async read<T>(key: string, now = new Date()): Promise<Saved<T> | null> {
     try {
-      if (web) {
-        const raw = typeof localStorage === "undefined" ? null : localStorage.getItem(WEB_PREFIX + key);
-        return raw ? (JSON.parse(raw) as Saved<T>) : null;
+      let raw: string | null = null;
+      if (web) raw = typeof localStorage === "undefined" ? null : localStorage.getItem(WEB_PREFIX + key);
+      else if (fileFor(key).exists) raw = await fileFor(key).text();
+      if (!raw) return null;
+      const saved = JSON.parse(raw) as Partial<Saved<T>>;
+      const age = now.getTime() - Date.parse(saved.savedAt ?? "");
+      if (!("data" in saved) || !(age >= 0 && age <= MAX_AGE_MS)) {
+        await offlineCache.remove(key); // Too old, from the future, or not ours: gone.
+        return null;
       }
-      const file = fileFor(key);
-      return file.exists ? (JSON.parse(await file.text()) as Saved<T>) : null;
+      return saved as Saved<T>;
     } catch {
       return null; // A damaged or missing copy is the same as none.
+    }
+  },
+
+  async remove(key: string): Promise<void> {
+    try {
+      if (web) localStorage.removeItem(WEB_PREFIX + key);
+      else if (fileFor(key).exists) fileFor(key).delete();
+    } catch {
+      // Already gone.
     }
   },
 

@@ -60,7 +60,8 @@ export default function History() {
   const { data: page, savedAt, error, refreshing, refresh } = useLoad(
     () => api.cases({ ...query(filter), q: search, limit: PAGE, offset }),
     [filter, search, offset],
-    `cases:${filter}:${search}:${offset}`,
+    // Offline: only the first page of each filter, never a search (no typed text in a saved key).
+    search || offset ? undefined : `cases:${filter || "all"}`,
   );
 
   return (

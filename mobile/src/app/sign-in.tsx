@@ -2,6 +2,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Checkbox } from "../components/Checkbox";
+import { InstallHint } from "../components/InstallHint";
 import { KeyboardScrollView } from "../components/KeyboardScrollView";
 import { LanguageToggle } from "../components/LanguageToggle";
 import { Logo } from "../components/Logo";
@@ -78,6 +79,7 @@ export default function SignIn() {
           <LanguageToggle />
         </Row>
         <Pill text={t("app.badge")} tone="warn" />
+        <InstallHint />
         <View style={{ gap: space.sm }}>
           <Txt size={15} color={colors.text2}>
             {t("auth.intro")}

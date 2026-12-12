@@ -9,6 +9,7 @@ Hugging Face now keeps Docker Spaces for paid plans, so the free deployment is a
   revision), ``requirements.txt`` (pinned from both ``pyproject.toml`` files) and ``README.md``.
 
     npm --prefix frontend run build
+    npm --prefix mobile run build:web                                            # the phone app at /app
     python deploy/huggingface/make_space.py --out build/hf                       # build only
     python deploy/huggingface/make_space.py --out build/hf --upload <user>/liversira   # needs HF_TOKEN (write)
 
@@ -141,6 +142,12 @@ def build_bundle(out: Path, nlp_files: Path | None = None) -> None:
     if commit:
         (out / "ml" / "AI_COMMIT").write_text(commit + "\n", encoding="utf-8")
     shutil.copytree(web, out / "web")
+    phone = ROOT / "mobile" / "dist"
+    if (phone / "index.html").is_file():
+        shutil.copytree(phone, out / "web" / "app")
+    else:
+        print("mobile/dist is missing: the Space will not serve the phone app at /app "
+              "(run `npm --prefix mobile run build:web` first)")
     if nlp_files:
         add_nlp_files(out / "ml", nlp_files)
 

@@ -25,7 +25,8 @@
     },
     "web": {
       "output": "single",
-      "favicon": "./assets/images/favicon.png"
+      "favicon": "./assets/images/favicon.png",
+      "themeColor": "#1d4ed8"
     },
     "plugins": [
       "expo-router",
