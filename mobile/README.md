@@ -51,6 +51,16 @@ npx eas-cli build -p all --profile production       # store builds (.aab for Pla
 iPhone builds outside Expo Go need an Apple Developer account (paid); `eas` asks for it and
 creates the certificates. The profiles are in `eas.json`; the app id is `com.liversira.app`.
 
+The first build asks two things: to create an EAS project (yes; it writes `extra.eas.projectId`
+into `app.json`, so commit that change) and to create an Android keystore (yes, and let EAS keep
+it: every later version must be signed with the same key to install over the old one). When the
+build ends, open its link on the phone and install the `.apk`; Android asks you to allow
+"Install unknown apps" for the browser or file manager.
+
+A build calls the API in `app.json` (`extra.apiUrl`). An `EXPO_PUBLIC_API_URL=...` typed in your
+terminal does not reach a build on Expo's servers: to point a build at another backend, set it in
+the profile's `env` in `eas.json`, for example `"preview": { "env": { "EXPO_PUBLIC_API_URL": "https://..." } }`.
+
 ## Code
 
 | Path | What |
