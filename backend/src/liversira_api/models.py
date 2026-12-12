@@ -18,10 +18,20 @@ class User(Base):
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # Always stored lower-case (sign-up and sign-in lower-case it), so the unique index is
+    # case-insensitive in practice (audit F-23).
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
     full_name: Mapped[str] = mapped_column(String(120))
     password_hash: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # Slice 3 (migration 0004). One primary role per account (D-12); every account made before it is
+    # a DOCTOR with full access to their own private research cases and nothing else (N-06).
+    primary_role: Mapped[str] = mapped_column(String(16), default="DOCTOR", server_default="DOCTOR")
+    account_status: Mapped[str] = mapped_column(String(16), default="ACTIVE", server_default="ACTIVE")
+    # Bumped to end every session of the account at once (sign-out everywhere, suspension).
+    token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, onupdate=utcnow)
 
     predictions: Mapped[list["Prediction"]] = relationship(back_populates="user", cascade="all, delete-orphan")
     cases: Mapped[list["Case"]] = relationship(back_populates="user", cascade="all, delete-orphan")
@@ -186,3 +196,32 @@ class ModelVersion(Base):
                                                    server_default="RESEARCH_ONLY")
     release_status: Mapped[str] = mapped_column(String(40))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AuditEvent(Base):
+    """Append-only audit trail (baseline §2.2, constitution §11). The ORM refuses updates and deletes.
+
+    It records who did what to which record, never medical content: ``details`` holds identifiers and
+    outcomes only. ``actor_user_id`` is a plain number, not a foreign key, so deleting an account
+    leaves its trail in place.
+    """
+
+    __tablename__ = "audit_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    actor_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    actor_role: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    action: Mapped[str] = mapped_column(String(64), index=True)
+    target_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    target_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    outcome: Mapped[str] = mapped_column(String(16))  # success, denied or failure
+    correlation_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    client: Mapped[str | None] = mapped_column(String(64), nullable=True)  # a hash of the address, not the address
+    details: Mapped[dict[str, Any] | None] = mapped_column(NullableJSON, nullable=True)
+
+
+@event.listens_for(AuditEvent, "before_update")
+@event.listens_for(AuditEvent, "before_delete")
+def _audit_is_append_only(mapper, connection, target) -> None:
+    raise ImmutableRecordError("audit events are append-only")

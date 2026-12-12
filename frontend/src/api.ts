@@ -3,11 +3,19 @@
 const BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
 const TOKEN_KEY = "liversira.token";
 
+export type Role = "DOCTOR" | "COORDINATOR" | "PATIENT" | "SYSTEM_ADMIN";
+
 export interface User {
   id: number;
   email: string;
   full_name: string;
   created_at: string;
+  role?: Role;
+  account_status?: string;
+  /** Only from /api/auth/me. The web app uses them to show screens; the server checks every request. */
+  verification_status?: string;
+  capabilities?: string[];
+  features?: Record<string, boolean>;
 }
 
 export interface TokenResponse {
@@ -282,6 +290,7 @@ export const api = {
   login: (email: string, password: string) =>
     request<TokenResponse>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
   me: () => request<User>("/api/auth/me"),
+  logout: () => request<void>("/api/auth/logout", { method: "POST" }),
   models: () => request<ModelInfo[]>("/api/models"),
   validateImage: (image: File) => {
     const form = new FormData();

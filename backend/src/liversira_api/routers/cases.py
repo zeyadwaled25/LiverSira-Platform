@@ -9,14 +9,23 @@ import logging
 from datetime import datetime, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, Response, UploadFile, status
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from sqlalchemy import func, select
+
+from liversira_api import audit
 
 from liversira_api.ai.adapter import ModelUnavailable, cv_record, nlp_record
 from liversira_api.cases import build_case
-from liversira_api.deps import CorrelationDep, DbDep, ModelsDep, SettingsDep, UserDep
+from liversira_api.deps import ActorDep, CorrelationDep, DbDep, ModelsDep, SettingsDep
 from liversira_api.inferences import add_inference
 from liversira_api.models import Case
+from liversira_api.policies import Actor, forbidden, not_found, require
+from liversira_api.policies.cases import (
+    can_create_research_case,
+    can_delete_case,
+    can_list_own_cases,
+    can_read_case,
+)
 from liversira_api.retention import expiry_for
 from liversira_api.storage import get_storage, strip_metadata
 from liversira_api.routers.predictions import read_image, read_upload
@@ -29,6 +38,7 @@ log = logging.getLogger(__name__)
 CASE_FORMATS = {"PNG": "image/png", "JPEG": "image/jpeg"}
 WRONG_FILE = "This file could not be used. Upload a JPG or PNG image."
 REPORT_FAILED = "The report reader failed on this report, so it was not analysed. Try again in a minute."
+DOCTORS_ONLY = "Only a doctor's account can analyse cases"
 IMAGE_UNAVAILABLE = "The image model is not available on this server. Try again later."
 ATTESTATION = "synthetic_or_deidentified:v1"
 ATTESTATION_REQUIRED = ("Confirm that the image and report are synthetic or de-identified, with no names, IDs or "
@@ -37,11 +47,12 @@ LIVER_REQUIRED = "Confirm that the image shows the liver (liver_confirmed=true):
 
 
 @router.post("/validate", responses={413: {"description": "File too large"}})
-def validate(user: UserDep, settings: SettingsDep,
+def validate(actor: ActorDep, settings: SettingsDep,
              image: Annotated[UploadFile, File(description="The image to check (JPG or PNG)")]) -> dict:
     """Check an image before analysis: file, size, Doppler/CEUS colour (refused), and heuristic
     checks for blur, exposure and an ultrasound-like frame (warnings). Nothing is stored. The
     ``liver`` check is ``manual``: no model here checks which organ is shown."""
+    require(can_create_research_case(actor), forbidden(DOCTORS_ONLY))
     return validate_image(read_upload(image, settings.max_upload_mb))
 
 
@@ -61,7 +72,8 @@ def validation_record(checks: dict, liver_confirmed: bool) -> dict:
 @router.post("", response_model=CaseOut, status_code=status.HTTP_201_CREATED,
              responses={413: {"description": "File too large"}, 415: {"description": "Not a JPG or PNG image"},
                         503: {"description": "The image model is missing on the server"}})
-def create_case(user: UserDep, db: DbDep, models: ModelsDep, settings: SettingsDep, correlation_id: CorrelationDep,
+def create_case(actor: ActorDep, request: Request, db: DbDep, models: ModelsDep, settings: SettingsDep,
+                correlation_id: CorrelationDep,
                 image: Annotated[UploadFile, File(description="One B-mode liver ultrasound image (JPG or PNG)")],
                 report_text: Annotated[str | None, Form(description="The radiology report text, if any")] = None,
                 same_exam: Annotated[bool, Form(description="The user confirmed the image and report are from "
@@ -77,7 +89,9 @@ def create_case(user: UserDep, db: DbDep, models: ModelsDep, settings: SettingsD
     and ``liver_confirmed`` must be true (422 otherwise). The report is optional; without ``same_exam``
     the image and report results are not compared. If only the report reader is missing, the case is
     still analysed and its report part says so (status ``unavailable``). Each model run is stored as
-    an immutable inference record with its provenance (``inferences``)."""
+    an immutable inference record with its provenance (``inferences``). Doctors only; the case is the
+    doctor's PRIVATE research case."""
+    require(can_create_research_case(actor), forbidden(DOCTORS_ONLY))
     data = read_upload(image, settings.max_upload_mb)
     picture = read_image(data, set(CASE_FORMATS), WRONG_FILE)
     # The same checks as /validate: an image they refuse never reaches the model.
@@ -97,6 +111,8 @@ def create_case(user: UserDep, db: DbDep, models: ModelsDep, settings: SettingsD
         image_result = models.predict_image(picture)
     except ModelUnavailable:
         # The reason (file paths, hashes) is in the server log, not in the answer (audit F-18).
+        audit.record(db, "case.create", actor=actor, outcome=audit.FAILURE, request=request,
+                     details={"reason": "image_model_unavailable"}, commit=True)
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, IMAGE_UNAVAILABLE)
     report_result = None
     report_error = None
@@ -118,7 +134,7 @@ def create_case(user: UserDep, db: DbDep, models: ModelsDep, settings: SettingsD
     image_sha = hashlib.sha256(data).hexdigest()
     now = datetime.now(timezone.utc)
     row = Case(
-        user_id=user.id, image_name=name, image_type=CASE_FORMATS[picture.format],
+        user_id=actor.user_id, image_name=name, image_type=CASE_FORMATS[picture.format],
         image_sha256=image_sha, image_data=None, report_text=report_text,
         same_exam=same_exam, image_label=content["image"]["label"], image_status=content["image"]["status"],
         report_status=content["report"]["status"] if content["report"] else None,
@@ -128,67 +144,81 @@ def create_case(user: UserDep, db: DbDep, models: ModelsDep, settings: SettingsD
     )
     # The stored copy has no metadata (EXIF, text chunks); the model read the upload itself (F-04).
     stored, width, height = strip_metadata(picture)
-    get_storage().save(row, stored, CASE_FORMATS[picture.format], image_sha, user.id, True, width, height)
+    get_storage().save(row, stored, CASE_FORMATS[picture.format], image_sha, actor.user_id, True, width, height)
     db.add(row)
     add_inference(db, row, cv_record(models, image_result, image_sha, validation_record(checks, True)), correlation_id)
     if report_text is not None:
         report_sha = hashlib.sha256(report_text.encode("utf-8")).hexdigest()
         add_inference(db, row, nlp_record(models, report_result, report_sha, report_error_kind), correlation_id)
+    db.flush()
+    audit.record(db, "case.create", actor=actor, target_type="case", target_id=row.id, request=request,
+                 details={"inferences": [i.id for i in row.inferences], "image_status": row.image_status,
+                          "report_status": row.report_status})
     db.commit()
     db.refresh(row)
     return case_out(row)
 
 
 @router.get("", response_model=CasePage)
-def list_cases(user: UserDep, db: DbDep,
+def list_cases(actor: ActorDep, db: DbDep,
                flagged: Annotated[bool | None, Query(description="Only cases with (true) or without (false) "
                                                                  "review flags")] = None,
                q: Annotated[str | None, Query(max_length=120, description="Search the image file name")] = None,
                limit: Annotated[int, Query(ge=1, le=100)] = 20,
                offset: Annotated[int, Query(ge=0)] = 0) -> CasePage:
-    """The signed-in user's cases, newest first."""
-    where = [Case.user_id == user.id]
+    """The signed-in doctor's cases, newest first."""
+    require(can_list_own_cases(actor), forbidden(DOCTORS_ONLY))
+    where = [Case.user_id == actor.user_id]
     if flagged is not None:
         where.append(Case.flag_count > 0 if flagged else Case.flag_count == 0)
     if q:
-        where.append(Case.image_name.ilike(f"%{q}%"))
+        where.append(Case.image_name.ilike(f"%{escape_like(q)}%", escape="\\"))
     total = db.scalar(select(func.count()).select_from(Case).where(*where))
     rows = db.scalars(select(Case).where(*where)
                       .order_by(Case.created_at.desc(), Case.id.desc()).limit(limit).offset(offset)).all()
     return CasePage(items=rows, total=total, limit=limit, offset=offset)
 
 
-def _own(db, user, case_id: int) -> Case:
+def escape_like(text: str) -> str:
+    """``%`` and ``_`` in a search are plain characters, not wildcards (audit F-20)."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _own(db, actor: Actor, case_id: int, allowed=can_read_case) -> Case:
+    """The case if the policy allows it; otherwise a 404 that does not say whether it exists."""
     row = db.get(Case, case_id)
-    if row is None or row.user_id != user.id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Case not found")
+    require(row is not None and allowed(actor, row), not_found("Case not found"))
     return row
 
 
 @router.get("/{case_id}", response_model=CaseOut)
-def get_case(case_id: int, user: UserDep, db: DbDep) -> dict:
-    return case_out(_own(db, user, case_id))
+def get_case(case_id: int, actor: ActorDep, db: DbDep) -> dict:
+    return case_out(_own(db, actor, case_id))
 
 
 @router.get("/{case_id}/inferences", response_model=list[InferenceOut])
-def get_case_inferences(case_id: int, user: UserDep, db: DbDep) -> list:
+def get_case_inferences(case_id: int, actor: ActorDep, db: DbDep) -> list:
     """The case's immutable AI inference records, with their full provenance."""
-    return _own(db, user, case_id).inferences
+    return _own(db, actor, case_id).inferences
 
 
 @router.get("/{case_id}/image", response_class=Response,
             responses={200: {"content": {"image/png": {}, "image/jpeg": {}}}})
-def get_case_image(case_id: int, user: UserDep, db: DbDep) -> Response:
+def get_case_image(case_id: int, actor: ActorDep, db: DbDep) -> Response:
     """The case's ultrasound image: the stored copy, without metadata (cases saved before Slice 2: as uploaded)."""
-    image = get_storage().load(_own(db, user, case_id))
+    image = get_storage().load(_own(db, actor, case_id))
     if image is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Image not found")
     return Response(image.data, media_type=image.media_type, headers={"Cache-Control": "private, no-store"})
 
 
 @router.delete("/{case_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_case(case_id: int, user: UserDep, db: DbDep) -> Response:
-    """Delete the case with its image and report."""
-    db.delete(_own(db, user, case_id))
+def delete_case(case_id: int, actor: ActorDep, request: Request, db: DbDep) -> Response:
+    """Delete the case with its image, report and inference records (private research cases only)."""
+    row = _own(db, actor, case_id)
+    require(can_delete_case(actor, row), forbidden("A case linked to a patient follows the retention policy"))
+    audit.record(db, "case.delete", actor=actor, target_type="case", target_id=row.id, request=request,
+                 details={"inferences": [i.id for i in row.inferences]})
+    db.delete(row)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

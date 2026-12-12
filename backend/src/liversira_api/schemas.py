@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from liversira_api.security import MAX_PASSWORD_BYTES
 
@@ -53,6 +53,15 @@ class UserOut(BaseModel):
     email: str
     full_name: str
     created_at: datetime
+    role: str = Field(default="DOCTOR", validation_alias=AliasChoices("primary_role", "role"),
+                      description="DOCTOR, COORDINATOR, PATIENT or SYSTEM_ADMIN (read from the database)")
+    account_status: str = "ACTIVE"
+
+
+class MeOut(UserOut):
+    verification_status: str = Field(default="NOT_SUBMITTED", description="Doctors: the verification status")
+    capabilities: list[str] = Field(default_factory=list, description="What this account may do (UX only)")
+    features: dict[str, bool] = Field(default_factory=dict, description="This server's feature flags")
 
 
 class TokenOut(BaseModel):

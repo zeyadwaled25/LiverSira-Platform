@@ -88,6 +88,7 @@ class RetentionWorker:
 
 
 def main() -> None:
+    from liversira_api.audit import record_retention_delete
     from liversira_api.config import load_settings
     from liversira_api.db import Database
 
@@ -101,7 +102,7 @@ def main() -> None:
     with database.sessions() as db:
         if args.backfill:
             print(f"expiry set on {backfill_expiry(db, settings.demo_retention_days)} case(s)")
-        print(f"deleted {purge_expired(db)} expired case(s)")
+        print(f"deleted {purge_expired(db, on_delete=record_retention_delete(db))} expired case(s)")
 
 
 if __name__ == "__main__":

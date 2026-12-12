@@ -265,6 +265,13 @@ const en = {
   "account.password": "Type your password to confirm",
   "account.delete": "Delete my account",
   "account.wrongPassword": "Wrong password.",
+  "account.role": "Role",
+  "account.signOutAll": "Sign out on every device",
+  "account.signOutAllText": "Ends every session of this account at once, on this and other devices.",
+  "role.DOCTOR": "Doctor",
+  "role.COORDINATOR": "Coordinator",
+  "role.PATIENT": "Patient",
+  "role.SYSTEM_ADMIN": "System administrator",
 } as const;
 
 export type Key = keyof typeof en;
@@ -515,6 +522,13 @@ const ar: Record<Key, string> = {
   "account.password": "اكتب كلمة المرور للتأكيد",
   "account.delete": "احذف حسابي",
   "account.wrongPassword": "كلمة المرور غير صحيحة.",
+  "account.role": "الدور",
+  "account.signOutAll": "تسجيل الخروج من كل الأجهزة",
+  "account.signOutAllText": "ينهي كل جلسات هذا الحساب فورًا، على هذا الجهاز وغيره.",
+  "role.DOCTOR": "طبيب",
+  "role.COORDINATOR": "منسّق",
+  "role.PATIENT": "مريض",
+  "role.SYSTEM_ADMIN": "مسؤول النظام",
 };
 
 const DICTS: Record<Lang, Record<Key, string>> = { en, ar };

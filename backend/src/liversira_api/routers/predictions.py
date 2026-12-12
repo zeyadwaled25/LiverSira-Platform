@@ -42,6 +42,11 @@ def _legacy_writes(settings) -> None:
         raise HTTPException(status.HTTP_410_GONE, LEGACY_OFF)
 
 
+def escape_like(text: str) -> str:
+    """``%`` and ``_`` in a search are plain characters, not wildcards (audit F-20)."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def _clean_label(label: str | None) -> str | None:
     label = (label or "").strip()
     if len(label) > 120:
@@ -158,7 +163,7 @@ def list_predictions(user: UserDep, db: DbDep,
     if kind:
         where.append(Prediction.kind == kind)
     if q:
-        where.append(Prediction.patient_label.ilike(f"%{q}%"))
+        where.append(Prediction.patient_label.ilike(f"%{escape_like(q)}%", escape="\\"))
     total = db.scalar(select(func.count()).select_from(Prediction).where(*where))
     rows = db.scalars(select(Prediction).where(*where)
                       .order_by(Prediction.created_at.desc(), Prediction.id.desc()).limit(limit).offset(offset)).all()

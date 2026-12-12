@@ -15,11 +15,18 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from liversira_api.config import Settings, get_settings
 from liversira_api.db import Database
-from liversira_api.routers import auth, cases, predictions
+from liversira_api.ratelimit import RateLimiter
+from liversira_api.routers import admin, auth, cases, predictions
 from liversira_api.services import ModelService, Models
 
 log = logging.getLogger(__name__)
 REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
+# The Hugging Face Space shows the app inside a frame on huggingface.co.
+FRAME_ANCESTORS = "'self' https://huggingface.co https://*.hf.space"
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; "
+       "media-src 'self' blob:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'self'; "
+       f"form-action 'self'; frame-ancestors {FRAME_ANCESTORS}")
+DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
 
 DESCRIPTION = """
 LiverSira AI: liver ultrasound image classification (HCC vs Hemangioma) and liver lesion
@@ -40,13 +47,18 @@ def create_app(settings: Settings | None = None, models: Models | None = None) -
         if settings.demo_retention_days > 0:
             from liversira_api.retention import RetentionWorker
 
-            worker = RetentionWorker(app.state.database)
+            from liversira_api.audit import record_retention_delete
+
+            worker = RetentionWorker(app.state.database, on_delete_factory=record_retention_delete)
             worker.start()
         yield
         if worker:
             worker.stop()
 
-    app = FastAPI(title="LiverSira AI API", version="0.1.0", description=DESCRIPTION, lifespan=lifespan)
+    docs = settings.show_docs  # off in production unless LIVERSIRA_DOCS_ENABLED (audit F-19)
+    app = FastAPI(title="LiverSira AI API", version="0.1.0", description=DESCRIPTION, lifespan=lifespan,
+                  docs_url="/docs" if docs else None, redoc_url="/redoc" if docs else None,
+                  openapi_url="/openapi.json" if docs else None)
     app.state.settings = settings
     app.state.database = Database(settings.database_url)
     if settings.production:
@@ -57,6 +69,7 @@ def create_app(settings: Settings | None = None, models: Models | None = None) -
         check_database_is_current(settings.database_url)
     else:
         app.state.database.create_tables()
+    app.state.auth_limiter = RateLimiter(settings.auth_rate_limit_per_minute)
     app.state.models = models or ModelService(settings.ml_root, nlp_device=settings.nlp_device,
                                                  image_device=settings.image_device)
 
@@ -71,6 +84,14 @@ def create_app(settings: Settings | None = None, models: Models | None = None) -
         request.state.correlation_id = given if REQUEST_ID.match(given) else str(uuid.uuid4())
         response = await call_next(request)
         response.headers["X-Request-ID"] = request.state.correlation_id
+        # Security headers (audit F-10). /docs loads Swagger UI from a CDN, so it keeps its own.
+        if not request.url.path.startswith(DOCS_PATHS):
+            response.headers.setdefault("Content-Security-Policy", CSP)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
+        if settings.production:
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         return response
 
     @app.exception_handler(Exception)
@@ -83,6 +104,8 @@ def create_app(settings: Settings | None = None, models: Models | None = None) -
         return {"status": "ok"}
 
     app.include_router(auth.router)
+    app.include_router(auth.public)
+    app.include_router(admin.router)
     app.include_router(cases.router)
     app.include_router(predictions.router)
     if settings.static_dir:

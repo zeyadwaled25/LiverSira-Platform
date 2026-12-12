@@ -40,6 +40,8 @@ checkpoint (see the NLP section of the LiverSira-AI README).
 | `LIVERSIRA_LEGACY_PREDICTIONS_ENABLED` | `false` | Turns the retired `POST /api/predictions/*` writes back on (they skip the image checks; audit F-03) |
 | `LIVERSIRA_DEMO_RETENTION_DAYS` | `0` | Research-demo retention: new cases are deleted this many days after they were made (hourly, and by `python -m liversira_api.retention`). `0` keeps them |
 | `LIVERSIRA_REGISTRATION_OPEN` | `true` | `false` closes sign-up (403); existing accounts still sign in |
+| `LIVERSIRA_DOCS_ENABLED` | off in production | `/docs`, `/redoc` and `/openapi.json` (on in development) |
+| `LIVERSIRA_AUTH_RATE_LIMIT_PER_MINUTE` | `10` | Sign-in and sign-up attempts per client address per minute (429 above); `0` turns it off |
 | `LIVERSIRA_AI_COMMIT` | unset | The LiverSira-AI commit, recorded with each inference when `ml/` has neither `.git` nor an `AI_COMMIT` file |
 
 The web app reads `VITE_API_URL` at build time when the API is on another origin.
@@ -56,7 +58,12 @@ routes need `Authorization: Bearer <token>`, and each user sees only their own c
 | POST | `/api/auth/register` | `{email, full_name, password}` → token. Password: 8+ characters with a letter and a digit. 409 if the e-mail exists |
 | POST | `/api/auth/login` | `{email, password}` → token. 401 on a wrong e-mail or password (same answer for both) |
 | POST | `/api/auth/token` | The same sign-in as a form, for `/docs` |
-| GET | `/api/auth/me` | The signed-in user |
+| GET | `/api/auth/me` | The signed-in user with `role`, `account_status`, `verification_status`, `capabilities` and the server's `features` |
+| POST | `/api/auth/logout` | Sign out everywhere: every token of the account stops working |
+| GET | `/api/capabilities` | The server's feature flags and the signed-in actor's capabilities |
+| GET | `/api/admin/users` | SYSTEM_ADMIN: accounts (metadata only): `q`, `role`, `account_status`, `limit`, `offset` |
+| POST | `/api/admin/users/{id}/status` | SYSTEM_ADMIN: `{status: ACTIVE\|SUSPENDED\|DISABLED, reason}`. Suspending ends the account's sessions; an admin cannot change their own |
+| GET | `/api/admin/audit` | SYSTEM_ADMIN: the audit trail, newest first: `action`, `actor_user_id`, `target_type`, `target_id` |
 | GET | `/api/auth/me/export` | A zip of the user's own data: account, cases (review content, report, inference records, image) and legacy predictions |
 | DELETE | `/api/auth/me` | `{password}` → 204. Deletes the account with all its cases, images, reports, records and predictions. 401 on a wrong password |
 | GET | `/api/models` | The two models, whether each is loaded or unavailable, and their versions (`version`, `version_label`, `validation_status`), read from the AI package's frozen files. The reason a model is unavailable is only in the server log |
@@ -76,6 +83,26 @@ routes need `Authorization: Bearer <token>`, and each user sees only their own c
 
 Every response carries an `X-Request-ID` header (the caller's own, when it is a plain token of 8–64
 letters, digits, `.`, `_` or `-`); the same ID is stored with the inference records it created.
+
+## Roles, sessions and the audit trail (audit Slice 3)
+
+Every account has one primary role: `DOCTOR` (sign-up), `PATIENT` (by a doctor's invitation, Phase 2),
+`COORDINATOR` (not available until decision D-06) or `SYSTEM_ADMIN`, which is never registrable and
+is provisioned with `python -m liversira_api.identity.provision_admin --email … --name …` (password
+from `LIVERSIRA_ADMIN_PASSWORD` or asked). Accounts made before migration 0004 are active doctors
+with their private research cases (decision N-06).
+
+Tokens carry the user id, issuer, audience, a `jti` and `ver`, never a role. The role and status are
+read from the database on every request; `ver` must equal the account's `token_version`, which sign-out
+everywhere and a suspension bump. Every route asks a deny-by-default policy (`policies/`) and answers a
+non-disclosing 404 for records the caller may not see. Sign-in and sign-up are rate limited.
+
+`audit_events` is append-only (the ORM refuses updates and deletes): sign-up, sign-in (including
+failures and rate-limit refusals), sign-out, case creation and deletion, exports, account deletion,
+retention deletions and every admin and verification decision, with the request's correlation ID and a
+salted hash of the client address. It never holds report text, images, names or model outputs.
+Responses carry a Content-Security-Policy (frames only from Hugging Face), `nosniff`, `no-referrer`
+and, in production, HSTS.
 
 ## Inference records (audit Slice 1)
 

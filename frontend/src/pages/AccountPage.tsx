@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
-import { useI18n } from "../i18n";
+import { hasKey, useI18n } from "../i18n";
 
 /** The signed-in user's own data: download it, or delete the account (audit Slice 2, R-DP-03). */
 export default function AccountPage() {
-  const { user, signOut } = useAuth();
+  const { user, signOut, signOutEverywhere } = useAuth();
   const { t, dateTime } = useI18n();
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -57,10 +57,21 @@ export default function AccountPage() {
             <dd dir="ltr">{user.email}</dd>
           </div>
           <div className="version-row">
+            <dt>{t("account.role")}</dt>
+            <dd>{user.role && hasKey(`role.${user.role}`) ? t(`role.${user.role}` as never) : user.role}</dd>
+          </div>
+          <div className="version-row">
             <dt>{t("account.since")}</dt>
             <dd>{dateTime(user.created_at)}</dd>
           </div>
         </dl>
+      </section>
+      <section className="card about-card">
+        <h2>{t("account.signOutAll")}</h2>
+        <p className="muted">{t("account.signOutAllText")}</p>
+        <button type="button" className="btn" onClick={() => signOutEverywhere()}>
+          {t("account.signOutAll")}
+        </button>
       </section>
       <section className="card about-card">
         <h2>{t("account.exportTitle")}</h2>

@@ -6,6 +6,10 @@ interface AuthState {
   loading: boolean;
   signIn: (response: TokenResponse) => void;
   signOut: () => void;
+  /** Sign out on every device: the server ends all of this account's sessions. */
+  signOutEverywhere: () => Promise<void>;
+  refresh: () => Promise<void>;
+  can: (capability: string) => boolean;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -19,10 +23,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
-  const signIn = useCallback((response: TokenResponse) => {
-    tokenStore.set(response.access_token);
-    setUser(response.user);
+  const refresh = useCallback(async () => {
+    setUser(await api.me());
   }, []);
+
+  const signIn = useCallback(
+    (response: TokenResponse) => {
+      tokenStore.set(response.access_token);
+      setUser(response.user);
+      // The sign-in answer has no capabilities: read them (role, verification, features) at once.
+      refresh().catch(() => {});
+    },
+    [refresh],
+  );
+
+  const signOutEverywhere = useCallback(async () => {
+    await api.logout().catch(() => {});
+    signOut();
+  }, [signOut]);
+
+  const can = useCallback((capability: string) => !!user?.capabilities?.includes(capability), [user]);
 
   useEffect(() => {
     setUnauthorizedHandler(signOut);
@@ -34,7 +54,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .finally(() => setLoading(false));
   }, [signOut]);
 
-  const value = useMemo(() => ({ user, loading, signIn, signOut }), [user, loading, signIn, signOut]);
+  const value = useMemo(
+    () => ({ user, loading, signIn, signOut, signOutEverywhere, refresh, can }),
+    [user, loading, signIn, signOut, signOutEverywhere, refresh, can],
+  );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
