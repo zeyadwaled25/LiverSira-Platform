@@ -44,7 +44,9 @@ cd ../frontend
 npm install && npm run dev                       # web app on http://localhost:5173
 ```
 
-The report model's files are not in Git (see the LiverSira-AI README). Until they are copied
+The report model's files are not in Git (see the LiverSira-AI README). They are the assets of the
+[`nlp-models-v1`](https://github.com/zeyadwaled25/liversira-platform/releases/tag/nlp-models-v1) release
+([what they are, their hashes and licence](docs/releases/nlp-models-v1.md)). Until they are copied
 into `ml/`, report analysis answers 503 and image analysis works.
 
 Settings, endpoints and what is stored: [API.md](API.md).
@@ -64,3 +66,10 @@ cd frontend && npm test     # UI tests for the design's test cases C1-C6
 ```
 
 CI runs both on every push and pull request.
+
+## Licence
+
+The code in this repository is released under the [MIT License](LICENSE). It does not cover data or
+model files: the `ml/` submodule has its own [licence and data notice](https://github.com/zeyadwaled25/LiverSira-AI#licence-and-data-notice),
+and the report model files of the `nlp-models-v1` release are under CC BY-NC-SA 4.0, because they were
+trained on AbdomenAtlas 3.0 report text ([details](docs/releases/nlp-models-v1.md)).

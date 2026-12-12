@@ -22,9 +22,13 @@ permissions:
 
 jobs:
   huggingface:
+    # Only a push to main in this repository deploys. A pull request from a fork whose branch is
+    # also named main finishes ci with head_branch main too, and must never run here with HF_TOKEN.
     if: >-
       vars.HF_SPACE != '' && (github.event_name == 'workflow_dispatch' ||
-      github.event.workflow_run.conclusion == 'success')
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     env:
       REF: ${{ github.event.workflow_run.head_sha || github.sha }}
