@@ -5,6 +5,7 @@ const TOKEN_KEY = "liversira.token";
 
 export * from "./apiTypes";
 import type {
+  AuthConfig,
   CareLink,
   Case,
   CasePage,
@@ -52,10 +53,20 @@ export class ApiError extends Error {
   }
 }
 
+/** The token: kept in localStorage with "Remember me" (it outlives the browser), else in
+ * sessionStorage (closing the tab signs out). */
 export const tokenStore = {
-  get: () => localStorage.getItem(TOKEN_KEY),
-  set: (token: string) => localStorage.setItem(TOKEN_KEY, token),
-  clear: () => localStorage.removeItem(TOKEN_KEY),
+  get: () => sessionStorage.getItem(TOKEN_KEY) ?? localStorage.getItem(TOKEN_KEY),
+  /** Whether the current token is a remembered one. */
+  remembered: () => localStorage.getItem(TOKEN_KEY) !== null,
+  set: (token: string, remember = true) => {
+    tokenStore.clear();
+    (remember ? localStorage : sessionStorage).setItem(TOKEN_KEY, token);
+  },
+  clear: () => {
+    localStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(TOKEN_KEY);
+  },
 };
 
 let onUnauthorized: () => void = () => {};
@@ -95,7 +106,8 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
   }
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    if (response.status === 401 && token) onUnauthorized();
+    // Only a refused token signs out (its 401 says WWW-Authenticate: Bearer), not a mistyped password.
+    if (response.status === 401 && token && response.headers.get("WWW-Authenticate")) onUnauthorized();
     const detail = (body as { detail?: { code?: string; role?: Role } } | null)?.detail;
     const extra = detail && typeof detail === "object" && !Array.isArray(detail) ? detail : {};
     throw new ApiError(response.status, errorMessage(response.status, body), extra.code, extra.role);
@@ -115,17 +127,55 @@ function queryString(params: Record<string, string | number | boolean | undefine
   return query.toString();
 }
 
+/** The address that starts a Google sign-in in the browser (see googleSignIn.ts). */
+export function googleStartUrl(params: {
+  role: "DOCTOR" | "PATIENT";
+  remember: boolean;
+  returnTo: string;
+  challenge: string;
+}): string {
+  const query = queryString({
+    role: params.role,
+    remember: params.remember,
+    return_to: params.returnTo,
+    challenge: params.challenge,
+  });
+  return `${BASE}/api/auth/google/start?${query}`;
+}
+
+/** True when the API is on another origin than the web app (VITE_API_URL). */
+export const apiElsewhere = BASE !== "";
+
 export const api = {
-  register: (email: string, full_name: string, password: string, role: "DOCTOR" | "PATIENT" = "DOCTOR") =>
+  register: (
+    email: string,
+    full_name: string,
+    password: string,
+    role: "DOCTOR" | "PATIENT" = "DOCTOR",
+    remember = false,
+  ) =>
     request<TokenResponse>("/api/auth/register", {
       method: "POST",
-      body: JSON.stringify({ email, full_name, password, role }),
+      body: JSON.stringify({ email, full_name, password, role, remember }),
     }),
   /** With a role, the server refuses an account of another type (403, code "wrong_role"). */
-  login: (email: string, password: string, role?: Role) =>
+  login: (email: string, password: string, role?: Role, remember = false) =>
     request<TokenResponse>("/api/auth/login", {
       method: "POST",
-      body: JSON.stringify(role ? { email, password, role } : { email, password }),
+      body: JSON.stringify(role ? { email, password, role, remember } : { email, password, remember }),
+    }),
+  authConfig: () => request<AuthConfig>("/api/auth/config"),
+  /** Trade the ticket a Google sign-in came back with for a token. */
+  googleExchange: (ticket: string, verifier: string) =>
+    request<TokenResponse>("/api/auth/google/exchange", {
+      method: "POST",
+      body: JSON.stringify({ ticket, verifier }),
+    }),
+  /** Change the password, or set the first one of a Google account. Other sessions end. */
+  changePassword: (currentPassword: string | null, newPassword: string, remember: boolean) =>
+    request<TokenResponse>("/api/auth/password", {
+      method: "POST",
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword, remember }),
     }),
   dashboard: () => request<Dashboard>("/api/dashboard"),
   me: () => request<User>("/api/auth/me"),
@@ -268,9 +318,10 @@ export const api = {
   myExaminations: () => request<Examination[]>("/api/me/examinations"),
   myExamination: (caseId: number) => request<Examination>(`/api/me/examinations/${caseId}`),
   exportMe: async () => (await send("/api/auth/me/export")).blob(),
-  deleteMe: (password: string) =>
+  /** The password, or for an account with none (made with Google) its e-mail typed again. */
+  deleteMe: (confirmation: { password: string } | { confirm_email: string }) =>
     request<void>("/api/auth/me", {
       method: "DELETE",
-      body: JSON.stringify({ password }),
+      body: JSON.stringify(confirmation),
     }),
 };

@@ -20,6 +20,7 @@ const PatientsPage = lazy(() => import("./pages/PatientsPage"));
 const PatientPage = lazy(() => import("./pages/PatientPage"));
 const CarePage = lazy(() => import("./pages/CarePage"));
 const InvitePage = lazy(() => import("./pages/InvitePage"));
+const GoogleCallbackPage = lazy(() => import("./pages/GoogleCallbackPage"));
 
 /** UX only: the server checks the role on every request. Each account type starts on its own screen. */
 function Home() {
@@ -51,6 +52,14 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<AuthPage mode="login" />} />
       <Route path="/signup" element={<AuthPage mode="signup" />} />
+      <Route
+        path="/auth/google"
+        element={
+          <Suspense fallback={<SkeletonPage />}>
+            <GoogleCallbackPage />
+          </Suspense>
+        }
+      />
       <Route
         path="/invite"
         element={

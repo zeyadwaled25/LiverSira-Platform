@@ -1,16 +1,19 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { api, ApiError, type DoctorProfile } from "../api";
+import { api, ApiError, tokenStore, type DoctorProfile } from "../api";
 import { VerifiedIcon } from "../components/Icons";
 import { initials } from "../components/UserMenu";
 import { useAuth } from "../auth";
 import { hasKey, useI18n } from "../i18n";
+import { PasswordInput, PASSWORD_RULES, strongEnough } from "./AuthPage";
 
 /** The signed-in user's own data: download it, or delete the account (audit Slice 2, R-DP-03). */
 export default function AccountPage() {
   const { user, signOut, signOutEverywhere } = useAuth();
   const { t, dateTime } = useI18n();
   const [password, setPassword] = useState("");
+  const [confirmEmail, setConfirmEmail] = useState("");
+  const noPassword = user?.has_password === false;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [profile, setProfile] = useState<DoctorProfile | null>(null);
@@ -43,10 +46,11 @@ export default function AccountPage() {
     setBusy(true);
     setError(null);
     try {
-      await api.deleteMe(password);
+      await api.deleteMe(noPassword ? { confirm_email: confirmEmail } : { password });
       signOut();
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 401 ? t("account.wrongPassword") : t("common.error"));
+      const wrong = noPassword ? t("account.wrongEmail") : t("account.wrongPassword");
+      setError(err instanceof ApiError && err.status === 401 ? wrong : t("common.error"));
       setBusy(false);
     }
   }
@@ -155,6 +159,7 @@ export default function AccountPage() {
           </div>
         </dl>
       </section>
+      <SignInMethods />
       <section className="card about-card">
         <h2>{t("account.signOutAll")}</h2>
         <p className="muted">{t("account.signOutAllText")}</p>
@@ -173,17 +178,35 @@ export default function AccountPage() {
         <h2>{t("account.deleteTitle")}</h2>
         <p className="muted">{t("account.deleteText")}</p>
         <form onSubmit={remove} className="stack">
-          <label htmlFor="delete-password" className="muted small">
-            {t("account.password")}
-          </label>
-          <input
-            id="delete-password"
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-          <button type="submit" className="btn danger" disabled={!password || busy}>
+          {noPassword ? (
+            <>
+              <label htmlFor="delete-email" className="muted small">
+                {t("account.confirmEmail")}
+              </label>
+              <input
+                id="delete-email"
+                type="email"
+                dir="ltr"
+                autoComplete="off"
+                value={confirmEmail}
+                onChange={(e) => setConfirmEmail(e.target.value)}
+              />
+            </>
+          ) : (
+            <>
+              <label htmlFor="delete-password" className="muted small">
+                {t("account.password")}
+              </label>
+              <input
+                id="delete-password"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </>
+          )}
+          <button type="submit" className="btn danger" disabled={(noPassword ? !confirmEmail : !password) || busy}>
             {t("account.delete")}
           </button>
         </form>
@@ -194,6 +217,116 @@ export default function AccountPage() {
         </div>
       )}
     </div>
+  );
+}
+
+/** How this account signs in: Google (linked or not) and the password (set, change, or add one to a
+ * Google account). Changing it ends the other sessions; this one gets a new token. */
+function SignInMethods() {
+  const { t } = useI18n();
+  const { user, signIn } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (!user) return null;
+  const hasPassword = user.has_password !== false;
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setSaved(false);
+    if (!strongEnough(next)) {
+      setError(t("auth.weak"));
+      return;
+    }
+    setBusy(true);
+    try {
+      const remember = tokenStore.remembered();
+      const response = await api.changePassword(hasPassword ? current : null, next, remember);
+      signIn(response, remember);
+      setOpen(false);
+      setCurrent("");
+      setNext("");
+      setSaved(true);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) setError(t("account.wrongCurrent"));
+      else if (err instanceof ApiError && err.status === 429) setError(t("auth.tooMany"));
+      else setError(err instanceof ApiError ? err.message : t("common.error"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card about-card">
+      <h2>{t("account.signInTitle")}</h2>
+      <dl className="versions">
+        <div className="version-row">
+          <dt>{t("account.google")}</dt>
+          <dd>{user.google_linked ? t("account.googleLinked") : t("account.googleNotLinked")}</dd>
+        </div>
+        <div className="version-row">
+          <dt>{t("account.passwordLabel")}</dt>
+          <dd>{hasPassword ? t("account.hasPassword") : t("account.noPassword")}</dd>
+        </div>
+      </dl>
+      {saved && (
+        <div className="banner note" role="status">
+          {t("account.passwordSaved")}
+        </div>
+      )}
+      {open ? (
+        <form className="stack cred-form" onSubmit={save}>
+          {hasPassword && (
+            <>
+              <label htmlFor="pw-current" className="muted small">
+                {t("account.currentPassword")}
+              </label>
+              <PasswordInput id="pw-current" value={current} onChange={setCurrent} autoComplete="current-password" />
+            </>
+          )}
+          <label htmlFor="pw-new" className="muted small">
+            {t("account.newPassword")}
+          </label>
+          <PasswordInput id="pw-new" value={next} onChange={setNext} autoComplete="new-password" />
+          <ul className="password-rules" aria-live="polite">
+            {PASSWORD_RULES.map((rule) => (
+              <li key={rule.key} className={rule.ok(next) ? "ok" : ""}>
+                <span className="tick" aria-hidden="true" />
+                {t(rule.key)}
+              </li>
+            ))}
+          </ul>
+          {error && (
+            <div className="banner flag" role="alert">
+              {error}
+            </div>
+          )}
+          <div className="row">
+            <button type="submit" className="btn primary" disabled={busy || !next || (hasPassword && !current)}>
+              {hasPassword ? t("account.changePassword") : t("account.setPassword")}
+            </button>
+            <button type="button" className="btn ghost" onClick={() => setOpen(false)}>
+              {t("account.cancel")}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <button
+          type="button"
+          className="btn small"
+          onClick={() => {
+            setOpen(true);
+            setSaved(false);
+          }}
+        >
+          {hasPassword ? t("account.changePassword") : t("account.setPassword")}
+        </button>
+      )}
+    </section>
   );
 }
 

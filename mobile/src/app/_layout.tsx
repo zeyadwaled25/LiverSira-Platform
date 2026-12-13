@@ -103,6 +103,8 @@ function Screens({ ready }: { ready: boolean }) {
         }}
       >
         <Stack.Screen name="index" options={{ headerShown: false }} />
+        {/* Where a Google sign-in comes back (liversira://auth), signed in or not. */}
+        <Stack.Screen name="auth" options={{ headerShown: false }} />
         <Stack.Protected guard={!user}>
           <Stack.Screen name="sign-in" options={{ headerShown: false }} />
         </Stack.Protected>
