@@ -44,6 +44,31 @@ lives in Neon. ZeroGPU Spaces on free accounts need a verified e-mail and an acc
 5. **Check it:** `python deploy/smoke_test.py https://<hf-user>-liversira.hf.space --image scan.png`
    signs up a throwaway user, analyses the image and deletes the case.
 
+## Google sign-in
+
+Optional: without it the apps simply do not show "Continue with Google". The server runs the whole
+OAuth flow (authorization code, with a PKCE-style check between the app and the server), so the web
+app, the iPhone web app and the Android app all use the same Google client.
+
+1. In the [Google Cloud console](https://console.cloud.google.com/): create (or pick) a project, then
+   **APIs & Services → OAuth consent screen**: user type **External**, the app name `LiverSira AI`, your
+   e-mail as support and developer contact. Scopes: only the default `openid`, `email` and `profile`
+   (no review needed for those). Then **Publish app** (status *In production*): while it is in
+   *Testing*, only the test users you list can sign in.
+2. **APIs & Services → Credentials → Create credentials → OAuth client ID**, type **Web application**.
+   **Authorized redirect URIs**:
+   - `https://<hf-user>-liversira.hf.space/api/auth/google/callback`
+   - for local work, also `http://localhost:5173/api/auth/google/callback` (Vite) and
+     `http://localhost:8000/api/auth/google/callback` (the API alone)
+
+   No *Authorized JavaScript origins* are needed.
+3. In the Space, **Settings → Variables and secrets → New secret** twice: `LIVERSIRA_GOOGLE_CLIENT_ID`
+   (the client ID, `….apps.googleusercontent.com`) and `LIVERSIRA_GOOGLE_CLIENT_SECRET`. The Space
+   restarts; `GET /api/auth/config` then answers `"google": true`.
+
+The Android app comes back through its own link, `liversira://auth`, so it needs no Android client and
+no SHA-1 fingerprint. Locally, run the API with the two variables set (`export LIVERSIRA_GOOGLE_CLIENT_ID=…`).
+
 ## Report analysis (NLP model files)
 
 Four of the report pipeline's files are gitignored in LiverSira-AI, so they are kept as assets of a

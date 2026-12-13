@@ -42,7 +42,11 @@ checkpoint (see the NLP section of the LiverSira-AI README).
 | `LIVERSIRA_DEMO_RETENTION_DAYS` | `0` | Research-demo retention: new cases are deleted this many days after they were made (hourly, and by `python -m liversira_api.retention`). `0` keeps them |
 | `LIVERSIRA_REGISTRATION_OPEN` | `true` | `false` closes sign-up (403); existing accounts still sign in |
 | `LIVERSIRA_DOCS_ENABLED` | off in production | `/docs`, `/redoc` and `/openapi.json` (on in development) |
-| `LIVERSIRA_AUTH_RATE_LIMIT_PER_MINUTE` | `10` | Sign-in and sign-up attempts per client address per minute (429 above); `0` turns it off |
+| `LIVERSIRA_AUTH_RATE_LIMIT_PER_MINUTE` | `10` | Sign-in and sign-up attempts per client address per minute, and sign-in attempts per e-mail per minute (429 above); `0` turns it off |
+| `LIVERSIRA_GOOGLE_CLIENT_ID` | unset | Google sign-in: the OAuth client ID (type *Web application*). With the secret below, the apps show "Continue with Google" ([DEPLOY.md](DEPLOY.md#google-sign-in)) |
+| `LIVERSIRA_GOOGLE_CLIENT_SECRET` | unset | Google sign-in: that client's secret. A Space **secret**, never a variable |
+| `LIVERSIRA_PUBLIC_URL` | read from each request | The server's public address, for the Google redirect URI (`<url>/api/auth/google/callback`). Only needed when the proxy does not pass the right host |
+| `LIVERSIRA_GOOGLE_RETURN_SCHEMES` | `liversira` | App link schemes a Google sign-in may return to, besides this server and the CORS origins (`exp` is added outside production for Expo Go) |
 | `LIVERSIRA_REVERIFY_ON_CREDENTIAL_CHANGE` | `true` | An approved doctor who changes licence or specialty goes back to PENDING (decision D-07) |
 | `LIVERSIRA_PHASE2_REGISTRY` | on in `development`, **off in `production`** | Patients, patient sign-up, doctor-patient links, consent and patient reports. Off: every route answers 404 and the web app hides them. A demo deployment turns it on explicitly with `true`. Test patients only: PENDING_APPROVAL for real use |
 | `LIVERSIRA_FORWARDED_ALLOW_IPS` | `*` | Container and Space only: the proxy addresses whose `X-Forwarded-For` is trusted (audit F-21). Set it where the proxy's address is known |
@@ -60,7 +64,11 @@ routes need `Authorization: Bearer <token>`, and each user sees only their own c
 | Method | Path | |
 |---|---|---|
 | POST | `/api/auth/register` | `{email, full_name, password, role?}` → token. `role`: `DOCTOR` (default) or `PATIENT` (needs Phase 2; creates the patient record). Password: 8+ characters with a letter and a digit. 409 if the e-mail exists |
-| POST | `/api/auth/login` | `{email, password, role?, remember?}` → token (with `remember`, it lasts `LIVERSIRA_REMEMBER_DAYS`). 401 on a wrong e-mail or password (same answer for both). With `role` (`DOCTOR`, `PATIENT`, `SYSTEM_ADMIN`: the sign-in screen's tabs), an account of another type gets 403 `{detail: {code: "wrong_role", role, message}}`, checked after the password |
+| POST | `/api/auth/login` | `{email, password, role?, remember?}` → token (with `remember`, it lasts `LIVERSIRA_REMEMBER_DAYS`). 401 on a wrong e-mail or password (same answer for both). An account made with Google that has no password gets 401 `{detail: {code: "use_google"}}`. With `role` (`DOCTOR`, `PATIENT`, `SYSTEM_ADMIN`: the sign-in screen's tabs), an account of another type gets 403 `{detail: {code: "wrong_role", role, message}}`, checked after the password |
+| GET | `/api/auth/config` | No sign-in needed: `{google, registration_open, patient_signup, remember_days}`, what the sign-in screens may offer |
+| GET | `/api/auth/google/start` | Opened in a browser: `return_to` (a path on this server, a CORS origin, or `liversira://…`), `challenge` (base64url SHA-256 of the app's verifier), `role` (`DOCTOR`/`PATIENT`), `remember`. Goes to Google, then back to `return_to` with `ticket` (or `error`: `cancelled`, `wrong_role` + `role`, `suspended`, `email_unverified`, `signup_closed`, `patients_off`, `admin_password`, `google_off`, `expired`). After `#` for a web page, as a query for an app link |
+| POST | `/api/auth/google/exchange` | `{ticket, verifier}` → token. The ticket lasts 2 minutes, works once, and only with the verifier that started the sign-in. A Google account signs in to the account it is linked to, else to the account with its (Google-verified) e-mail, which it then links; else a new account of `role` is made (no password). Administrators keep to their password |
+| POST | `/api/auth/password` | `{current_password?, new_password, remember?}` → a new token. Changes the password (the current one is required when the account has one) or sets the first one of a Google account. Every other session ends |
 | GET | `/api/dashboard` | DOCTOR: counts (cases, this week, flagged, waiting for review, linked patients, unanswered requests), the verification status and the 6 newest cases |
 | POST | `/api/auth/token` | The same sign-in as a form, for `/docs` |
 | GET | `/api/auth/me` | The signed-in user with `role`, `account_status`, `verification_status`, `capabilities` and the server's `features` |

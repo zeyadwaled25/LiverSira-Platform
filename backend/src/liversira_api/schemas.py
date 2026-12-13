@@ -8,6 +8,15 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, EmailStr, Field, field
 from liversira_api.security import MAX_PASSWORD_BYTES
 
 
+def check_new_password(value: str) -> str:
+    """The rule for every new password: 8 characters or more, a letter and a digit, at most 72 bytes."""
+    if len(value.encode("utf-8")) > MAX_PASSWORD_BYTES:
+        raise ValueError(f"password is longer than {MAX_PASSWORD_BYTES} bytes")
+    if not any(c.isalpha() for c in value) or not any(c.isdigit() for c in value):
+        raise ValueError("password needs at least one letter and one digit")
+    return value
+
+
 class RegisterRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -31,11 +40,7 @@ class RegisterRequest(BaseModel):
     @field_validator("password")
     @classmethod
     def strong_enough(cls, value: str) -> str:
-        if len(value.encode("utf-8")) > MAX_PASSWORD_BYTES:
-            raise ValueError(f"password is longer than {MAX_PASSWORD_BYTES} bytes")
-        if not any(c.isalpha() for c in value) or not any(c.isdigit() for c in value):
-            raise ValueError("password needs at least one letter and one digit")
-        return value
+        return check_new_password(value)
 
 
 class LoginRequest(BaseModel):
@@ -53,7 +58,38 @@ class LoginRequest(BaseModel):
 class DeleteAccountRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    password: str = Field(..., min_length=1, description="The account's password, asked again")
+    password: str | None = Field(default=None, description="The account's password, asked again")
+    confirm_email: str | None = Field(default=None, max_length=320,
+                                      description="An account with no password (made with Google) types its "
+                                                  "e-mail instead")
+
+
+class PasswordChangeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: str | None = Field(default=None, description="Required when the account has a password")
+    new_password: str = Field(..., min_length=8, description="At least 8 characters, with a letter and a digit")
+    remember: bool = Field(default=False, description="Whether the new token is a remembered one")
+
+    @field_validator("new_password")
+    @classmethod
+    def strong_enough(cls, value: str) -> str:
+        return check_new_password(value)
+
+
+class GoogleExchangeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ticket: str = Field(..., min_length=1, max_length=2048, description="The ticket the sign-in came back with")
+    verifier: str = Field(..., min_length=43, max_length=128,
+                          description="The PKCE verifier whose S256 challenge started the sign-in")
+
+
+class AuthConfigOut(BaseModel):
+    google: bool = Field(..., description="Google sign-in is set up on this server")
+    registration_open: bool
+    patient_signup: bool = Field(..., description="Patients may create accounts")
+    remember_days: int = Field(..., description="How long a remembered sign-in lasts (0: no remember me)")
 
 
 class UserOut(BaseModel):
@@ -66,6 +102,9 @@ class UserOut(BaseModel):
     role: str = Field(default="DOCTOR", validation_alias=AliasChoices("primary_role", "role"),
                       description="DOCTOR, COORDINATOR, PATIENT or SYSTEM_ADMIN (read from the database)")
     account_status: str = "ACTIVE"
+    has_password: bool = Field(default=True, description="False for an account made with Google that never "
+                                                         "set a password")
+    google_linked: bool = Field(default=False, description="A Google account signs in to this account")
 
 
 class MeOut(UserOut):

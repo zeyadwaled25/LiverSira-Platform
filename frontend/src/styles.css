@@ -1439,6 +1439,159 @@ form label {
   margin: -0.2rem 0 0.2rem;
 }
 
+/* sign-in: Google, password box, rules, remember me */
+.google-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  width: 100%;
+  background: #fff;
+  color: #1f1f1f;
+  border: 1px solid #747775;
+  font-weight: 600;
+  min-height: 44px;
+}
+.google-btn:hover:not(:disabled) {
+  background: #f8faff;
+  border-color: #1f1f1f;
+}
+.or-line {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.or-line::before,
+.or-line::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.password-box {
+  position: relative;
+  display: block;
+}
+.password-box input {
+  width: 100%;
+  padding-inline-end: 2.75rem;
+}
+.password-box .reveal {
+  position: absolute;
+  inset-inline-end: 0.35rem;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.password-box .reveal:hover,
+.password-box .reveal:focus-visible {
+  color: var(--action);
+  background: var(--info-bg);
+  outline: none;
+}
+/* The input is always left-to-right, so the button stays on its right in Arabic too. */
+[dir="rtl"] .password-box .reveal {
+  inset-inline-end: auto;
+  right: 0.35rem;
+}
+[dir="rtl"] .password-box input {
+  padding-inline-end: 0.75rem;
+  padding-right: 2.75rem;
+}
+.hint.caps {
+  color: var(--flag-text);
+}
+.hint.block {
+  display: block;
+}
+.password-rules {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.9rem;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-2);
+}
+.password-rules li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.password-rules .tick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border);
+}
+.password-rules li.ok {
+  color: #166534;
+}
+.password-rules li.ok .tick {
+  background: #16a34a;
+  border-color: #16a34a;
+  color: #fff;
+}
+.remember-row {
+  flex-direction: row !important;
+  align-items: flex-start;
+  gap: 0.6rem !important;
+  font-weight: 500;
+  cursor: pointer;
+}
+.remember-row input {
+  padding: 0;
+  width: 18px;
+  height: 18px;
+  margin-top: 0.2rem;
+  flex: none;
+  accent-color: var(--action);
+}
+.auth-error {
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+.google-wait {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  color: var(--text-2);
+}
+@media (max-width: 760px) {
+  /* Phones: a short introduction, so the form is on the first screen. 16px inputs: iOS Safari
+     zooms into anything smaller when it is focused. */
+  .auth-form input {
+    font-size: 16px;
+  }
+  .auth-side ul {
+    display: none;
+  }
+  .auth-side p {
+    margin-top: 0.5rem;
+    font-size: 14px;
+  }
+}
+
 /* dashboard */
 .stat-grid {
   display: grid;

@@ -2,7 +2,7 @@
 // right-aligned in IBM Plex Sans Arabic, English left-aligned in Inter. `ltr` keeps report text, e-mails,
 // codes and file names left-to-right in both languages.
 import Feather from "@expo/vector-icons/Feather";
-import type { ComponentProps, ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -184,32 +184,69 @@ interface InputProps extends TextInputProps {
   label?: string;
   hint?: string;
   ltr?: boolean;
+  /** A small button inside the box, at its end (for example show password). */
+  trailing?: ReactNode;
 }
 
-export function Input({ label, hint, ltr, style, multiline, ...rest }: InputProps) {
+export function Input({ label, hint, ltr, style, multiline, trailing, ...rest }: InputProps) {
   const { lang, rtl } = useI18n();
   const right = rtl && !ltr;
+  // A button inside the box (show password) sits at its end: the right for left-to-right text.
+  const end = right ? { left: 4 } : { right: 4 };
   return (
     <View style={{ gap: space.xs }}>
       {label ? <Muted weight="medium">{label}</Muted> : null}
-      <TextInput
-        accessibilityLabel={label}
-        placeholderTextColor="#94a3b8"
-        multiline={multiline}
-        {...rest}
-        style={[
-          styles.input,
-          multiline && styles.inputMulti,
-          {
-            fontFamily: fonts[ltr ? "en" : lang].regular,
-            textAlign: right ? "right" : "left",
-            writingDirection: right ? "rtl" : "ltr",
-          },
-          style,
-        ]}
-      />
+      <View>
+        <TextInput
+          accessibilityLabel={label}
+          placeholderTextColor="#94a3b8"
+          multiline={multiline}
+          {...rest}
+          style={[
+            styles.input,
+            multiline && styles.inputMulti,
+            {
+              fontFamily: fonts[ltr ? "en" : lang].regular,
+              textAlign: right ? "right" : "left",
+              writingDirection: right ? "rtl" : "ltr",
+            },
+            trailing ? (right ? { paddingLeft: 48 } : { paddingRight: 48 }) : null,
+            style,
+          ]}
+        />
+        {trailing ? (
+          <View style={[{ position: "absolute", top: 0, bottom: 0, justifyContent: "center" }, end]}>{trailing}</View>
+        ) : null}
+      </View>
       {hint ? <Muted>{hint}</Muted> : null}
     </View>
+  );
+}
+
+/** A password box with a show/hide button (the text stays left-to-right in both languages). */
+export function PasswordInput({ showLabel, hideLabel, ...props }: InputProps & { showLabel: string; hideLabel: string }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <Input
+      {...props}
+      ltr
+      secureTextEntry={!shown}
+      autoCapitalize="none"
+      autoCorrect={false}
+      trailing={
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={shown ? hideLabel : showLabel}
+          accessibilityState={{ selected: shown }}
+          onPress={() => setShown(!shown)}
+          hitSlop={8}
+          style={{ padding: 10 }}
+          testID={props.testID ? `${props.testID}-reveal` : undefined}
+        >
+          <Icon name={shown ? "eye-off" : "eye"} size={20} color={colors.text2} />
+        </Pressable>
+      }
+    />
   );
 }
 
