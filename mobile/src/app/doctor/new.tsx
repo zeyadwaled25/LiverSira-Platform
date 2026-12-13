@@ -2,6 +2,7 @@ import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { Image, KeyboardAvoidingView, Platform, View } from "react-native";
 import { ImageChecks, type ChecksState } from "../../components/ImageChecks";
+import { PatientSummaryCard } from "../../components/RecordParts";
 import { Banner, Button, Card, H1, H2, Icon, Input, LinkText, Loading, Muted, Row, Screen, Segmented, SkeletonCard, Txt } from "../../components/ui";
 import { api, ApiError, type Patient, type PickedImage } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
@@ -203,6 +204,15 @@ export default function NewCase() {
           />
           {hasReport && <Button variant="ghost" small title={t("new.clear")} onPress={() => setReport("")} />}
         </Card>
+
+        {draft.patientId !== null && patients.some((p) => p.id === draft.patientId) && (
+          // The patient's whole status right under the report, read before the new examination is added.
+          <Card>
+            <H2>{t("rec.forNewCase")}</H2>
+            <PatientSummaryCard patientId={draft.patientId} compact />
+            <LinkText title={t("rec.openRecord")} onPress={() => router.push(`/patients/${draft.patientId}`)} />
+          </Card>
+        )}
 
         <Card>
           <H2>{t("auto.title")}</H2>

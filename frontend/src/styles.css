@@ -1965,8 +1965,8 @@ ul.plain {
   color: #14532d;
 }
 .trend.worsened {
-  background: #fee2e2;
-  color: #7f1d1d;
+  background: var(--flag-bg);
+  color: var(--flag-text);
 }
 .data-table td.high {
   color: #9a3412;

@@ -22,7 +22,7 @@ did not build, and the default the code uses for each open decision. Updated wit
 | 5 Patients, consent, CareLink | Built behind `LIVERSIRA_PHASE2_REGISTRY` (on in development and on the demo Space, off in other production deploys), test data only | `identity/patients.py`, `policies/patients.py`, `routers/care.py`, migration `0006` |
 | 6 Review, decisions, patient reports | Review: on for research cases. Patient reports: behind the Phase 2 flag | `policies/review.py`, `routers/review.py`, migration `0007` |
 | 7 Coordinator workflow | **Not built**: waits for D-06 | — |
-| 8 Eligibility, registry, encounters, labs | **Not built**: waits for D-10 (physician-approved criteria) | — |
+| 8 Eligibility, registry, encounters, labs | Partly: the patient's record (medical history, medicines, lab results, comparisons, status summary) is built behind the Phase 2 flag (13 December 2026). Eligibility, registry and any criteria or score: **not built**, wait for D-10 | `records.py`, `routers/records.py`, migration `0008` |
 | 9 Surveillance and appointments | **Not built**: waits for D-10 | — |
 | 10 Notifications and production gates | Partly: runbooks, audit screens, F-21; notifications and the rest wait (Phase 3, N-04, N-07, D-11) | `docs/runbooks/` |
 
