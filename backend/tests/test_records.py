@@ -198,7 +198,9 @@ def test_the_summary_brings_imaging_labs_medicines_and_procedures_together():
     assert [p["name"] for p in s["procedures"]] == ["Microwave ablation"]
     assert [c["name"] for c in s["conditions"]] == ["Hepatitis C"]
     codes = {p["code"] for p in s["attention"]}
-    assert {"unreviewed", "labs_outdated", "lab_worsened", "afp_high"} <= codes
+    assert {"unreviewed", "labs_outdated", "labs_worsened", "afp_high"} <= codes
+    worse = next(p for p in s["attention"] if p["code"] == "labs_worsened")
+    assert worse["n"] == 2 and worse["tests"] == "ALT, AFP"
     assert "no_imaging" not in codes and "no_labs" not in codes
     assert ("patient.summary_read", "success") in actions(doctor)
 

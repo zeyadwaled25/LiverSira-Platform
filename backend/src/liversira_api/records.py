@@ -131,6 +131,14 @@ def abnormal_values(result) -> list[dict[str, Any]]:
 
 # ---- imaging -----------------------------------------------------------------------------------------
 
+def _mention(field: dict[str, Any]) -> str | None:
+    """yes / no (read by the presence model), or stated_absent, unclear, not_mentioned."""
+    state = field.get("state")
+    if state == "inferred":
+        return "yes" if field.get("value") == "Yes" else "no"
+    return state
+
+
 def case_brief(case, review=None, viewer_id: int | None = None) -> dict[str, Any]:
     """What the comparison and the summary show of one examination. ``review``: its newest
     ClinicalReview, if any (the doctor's interpretation and next action)."""
@@ -141,7 +149,7 @@ def case_brief(case, review=None, viewer_id: int | None = None) -> dict[str, Any
         "id": case.id, "created_at": case.created_at, "image_name": case.image_name,
         "image_status": case.image_status, "image_label": case.image_label,
         "report_status": case.report_status,
-        "lesion_mentioned": mentioned.get("state") if report.get("fields_shown") else None,
+        "lesion_mentioned": _mention(mentioned) if report.get("fields_shown") else None,
         "lesion_count": count.get("value") if report.get("fields_shown") else None,
         "flag_count": case.flag_count, "flag_fields": list(case.flag_fields or []),
         "review_state": case.review_state,
@@ -202,10 +210,14 @@ def attention_points(briefs: list[dict[str, Any]], labs: list, lab_rows: list[di
         days = (today - labs[0].taken_on).days
         if days > LABS_OUTDATED_DAYS:
             points.append({"code": "labs_outdated", "days": days})
-        for row in lab_rows:
-            if row["trend"] == "worsened":
-                points.append({"code": "lab_worsened", "test": row["code"], "previous": row["previous"],
-                               "current": row["current"]})
+        worse = [row for row in lab_rows if row["trend"] == "worsened"]
+        if len(worse) == 1:
+            row = worse[0]
+            points.append({"code": "lab_worsened", "test": row["name"], "test_code": row["code"],
+                           "previous": row["previous"], "current": row["current"]})
+        elif worse:
+            points.append({"code": "labs_worsened", "n": len(worse), "tests": ", ".join(r["name"] for r in worse),
+                           "test_codes": [r["code"] for r in worse]})
         afp = labs[0].results.get("afp")
         if afp is not None and lab_status("afp", afp) == "high":
             points.append({"code": "afp_high", "value": afp})

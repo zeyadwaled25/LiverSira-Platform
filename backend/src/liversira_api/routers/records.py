@@ -265,7 +265,7 @@ class SummaryOut(BaseModel):
     attention: list[dict[str, Any]] = Field(..., description="Points to check, as codes the apps word: no_imaging, "
                                                              "latest_flags, unreviewed, image_label_changed, "
                                                              "lesion_count_changed, no_labs, labs_outdated, "
-                                                             "lab_worsened, afp_high")
+                                                             "lab_worsened, labs_worsened, afp_high")
 
 
 # ---- loading what the doctor may see --------------------------------------------------------------
