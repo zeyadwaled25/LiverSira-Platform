@@ -1,9 +1,9 @@
 import { Suspense } from "react";
-import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { homeFor } from "../api";
 import { useAuth } from "../auth";
 import { useI18n } from "../i18n";
-import { InfoIcon } from "./Icons";
+import { ArrowBackIcon, InfoIcon } from "./Icons";
 import Institution from "./Institution";
 import Logo from "./Logo";
 import { SkeletonPage } from "./Skeleton";
@@ -49,6 +49,7 @@ export default function Layout() {
         {t("a11y.skip")}
       </a>
       <header className="topbar">
+        <BackButton />
         <NavLink to={homeFor(user?.role)} className="brand">
           <Logo />
           <span dir="ltr">LiverSira AI</span>
@@ -102,5 +103,38 @@ function VerificationNudge({ status }: { status: string }) {
         </Link>
       )}
     </div>
+  );
+}
+
+/** Where a page opened inside a section goes back to when there is no earlier page in this tab (a link
+ * opened in a new tab, or a reload): a case to History, a patient to Patients, the rest to the home
+ * screen. The sections' own pages (Dashboard, New case, History, Patients, …) have no back button. */
+function parentOf(pathname: string, home: string): string | null {
+  if (/^\/cases\/[^/]+/.test(pathname)) return "/history";
+  if (/^\/patients\/[^/]+/.test(pathname)) return "/patients";
+  if (["/about", "/account", "/verification"].includes(pathname)) return home;
+  return null;
+}
+
+/** A back button at the start of the top bar, beside the logo, on the pages opened from another page. */
+function BackButton() {
+  const { user } = useAuth();
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const parent = parentOf(location.pathname, homeFor(user?.role));
+  if (!parent) return null;
+  // React Router names the first page of a tab "default": nothing of ours to go back to.
+  const hasPrevious = location.key !== "default";
+  return (
+    <button
+      type="button"
+      className="btn ghost small back-btn"
+      aria-label={t("common.backLabel")}
+      onClick={() => (hasPrevious ? navigate(-1) : navigate(parent, { replace: true }))}
+    >
+      <ArrowBackIcon size={18} />
+      <span className="hide-sm">{t("common.back")}</span>
+    </button>
   );
 }

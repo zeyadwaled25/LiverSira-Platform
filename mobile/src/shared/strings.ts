@@ -13,7 +13,7 @@ export const en = {
   "app.badge": "Research prototype",
   // The institution the app is made for, shown in the header beside the LiverSira name (web top bar,
   // mobile home). Change it here, in both languages; the logo is in components/Institution.tsx.
-  "institution.name": "Liver Institute",
+  "institution.name": "National Liver Institute",
   "institution.label": "Made for {name}",
   "nav.new": "New case",
   "nav.history": "History",
@@ -26,6 +26,8 @@ export const en = {
   "disclaimer.rest": "The diagnosis stays with the doctor: results do not confirm or rule out HCC.",
   "common.loading": "Loading…",
   "common.error": "Something went wrong.",
+  "common.back": "Back",
+  "common.backLabel": "Back to the previous page",
 
   // auth
   "auth.intro":
@@ -553,7 +555,7 @@ export type Key = keyof typeof en;
 
 export const ar: Record<Key, string> = {
   "app.badge": "نموذج بحثي أولي",
-  "institution.name": "معهد الكبد",
+  "institution.name": "معهد الكبد القومي",
   "institution.label": "مصمم لـ{name}",
   "nav.new": "حالة جديدة",
   "nav.history": "السجل",
@@ -566,6 +568,8 @@ export const ar: Record<Key, string> = {
   "disclaimer.rest": "التشخيص قرار الطبيب: النتائج لا تؤكد ولا تستبعد سرطان الكبد (HCC).",
   "common.loading": "جارٍ التحميل…",
   "common.error": "حدث خطأ ما.",
+  "common.back": "رجوع",
+  "common.backLabel": "الرجوع إلى الصفحة السابقة",
 
   "auth.intro":
     "أداة بحثية تقرأ صورة ألتراساوند واحدة للكبد، ومعها تقرير الأشعة من نفس الفحص إن وُجد. تعرض ما وجده كل نموذج، ومن أين في التقرير جاءت كل معلومة، وما الذي يحتاج إلى مراجعة.",
