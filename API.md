@@ -177,6 +177,31 @@ and consent are open. `patient_reports` hold the status and the published revisi
 are append-only (decision D-09). Patients read `/api/me/examinations`, built from an allowlist
 (`PatientExamination`): a test checks that no AI field name or result ever appears in a patient answer.
 
+## The patient's whole record (Phase 2)
+
+What a doctor of the care team sees and records about a linked patient, beyond the examinations.
+Same gate as the patient routes (Phase 2 flag, verified doctor, ACTIVE care link, GRANTED consent;
+a 404 otherwise), and the same shared-history rule as the cases: on consent v2 every linked doctor sees
+everything the care team recorded; on an older consent, only what they recorded themselves.
+
+| Endpoint | What |
+|---|---|
+| `GET /api/lab-tests` | The lab tests the record takes (liver panel, blood count, kidney, AFP), with units and the typical adult range used for the low/high marks |
+| `GET /api/patients/{id}/record` | Medical history (procedures, medicines, conditions, allergies), lab results (newest first) and a timeline of everything dated, examinations included |
+| `POST /api/patients/{id}/history` | Add a procedure (microwave ablation, RFA, TACE, resection...), a medicine, a condition or an allergy |
+| `POST /api/patients/{id}/history/{entry}/stop` | A medicine stopped or a condition ended on a date (any linked doctor) |
+| `POST /api/patients/{id}/history/{entry}/remove` | Remove a wrong entry, with a reason (only who recorded it; the row is kept) |
+| `POST /api/patients/{id}/labs` | One day's lab results: `{taken_on, results: {code: value}, note}` |
+| `POST /api/patients/{id}/labs/{lab}/remove` | Remove a wrong result, with a reason (only who recorded it; the row is kept) |
+| `GET /api/patients/{id}/compare/labs?previous=&current=` | Two lab results side by side (default: the two newest): each value, its change, low/normal/high, and the trend (improved, worsened, stable, changed, new, missing) |
+| `GET /api/patients/{id}/compare/imaging?previous=&current=` | Two examinations side by side (default: the two newest): what the image model, the report reader and the doctor's review recorded, and what changed. The images come from `/api/cases/{id}/image`; nothing measures the lesion |
+| `GET /api/patients/{id}/summary` | The whole status on one screen: latest examination and its change, latest labs with the values out of range and their change, medicines taken now, procedures, conditions, allergies, and points to check as codes (`attention`) |
+
+The summary and comparisons restate what was recorded: they do not diagnose and compute no risk score.
+Reads and writes are audited with ids only (`patient.record_read`, `patient.history_add`,
+`patient.labs_add`, `patient.summary_read`, ...). A patient's data export includes their record
+(`medical_record.json`). Tables: `medical_history_entries` and `lab_results` (migration `0009`).
+
 ## Inference records (audit Slice 1)
 
 `liversira_api/ai/adapter.py` is the only module that imports `liversira_ai`. Each model run on a

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError, type Patient } from "../api";
 import { useAuth } from "../auth";
 import { useCaseDraft } from "../caseDraft";
@@ -7,6 +7,7 @@ import { useI18n } from "../i18n";
 import CameraDialog from "../components/CameraDialog";
 import { SkeletonCard } from "../components/Skeleton";
 import ImageChecks, { type ChecksState } from "../components/ImageChecks";
+import PatientSummary from "../components/PatientSummary";
 import { BlockedIcon, CameraIcon, CheckIcon, FileIcon, UploadIcon, WarningIcon, InfoIcon } from "../components/Icons";
 
 const MAX_MB = 10;
@@ -335,6 +336,20 @@ export default function NewCasePage() {
           )}
         </section>
       </div>
+
+      {patientId !== null && patients.some((p) => p.id === patientId) && (
+        // The patient's whole status (imaging, reports, labs, medicines, procedures) right under the
+        // report, so the doctor reads the new examination against everything before it.
+        <section className="card patient-summary-card" aria-labelledby="patient-summary-title">
+          <div className="section-head">
+            <h2 id="patient-summary-title">{t("rec.forNewCase")}</h2>
+            <Link to={`/patients/${patientId}`} className="small">
+              {t("rec.openRecord")}
+            </Link>
+          </div>
+          <PatientSummary patientId={patientId} compact />
+        </section>
+      )}
 
       <section className="card action-card">
         <ul className="auto-list" aria-label={t("auto.title")}>

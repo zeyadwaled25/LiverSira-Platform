@@ -12,7 +12,15 @@ import type {
   DecisionKind,
   DoctorProfile,
   Examination,
+  HistoryEntry,
+  HistoryInput,
   ImageValidation,
+  ImagingComparison,
+  LabComparison,
+  LabResultSet,
+  LabTest,
+  PatientRecord,
+  PatientSummary,
   Invitation,
   MyCareLink,
   MyPatient,
@@ -267,6 +275,33 @@ export const api = {
     request<ReviewState>(`/api/cases/${caseId}/patient-report/publish`, { method: "POST" }),
   myExaminations: () => request<Examination[]>("/api/me/examinations"),
   myExamination: (caseId: number) => request<Examination>(`/api/me/examinations/${caseId}`),
+  // The patient's whole record (Phase 2): the same calls as the web app.
+  labTests: () => request<LabTest[]>("/api/lab-tests"),
+  patientRecord: (patientId: number) => request<PatientRecord>(`/api/patients/${patientId}/record`),
+  patientSummary: (patientId: number) => request<PatientSummary>(`/api/patients/${patientId}/summary`),
+  addHistory: (patientId: number, entry: HistoryInput) =>
+    request<HistoryEntry>(`/api/patients/${patientId}/history`, { method: "POST", body: JSON.stringify(entry) }),
+  stopHistory: (patientId: number, entryId: number, ended_on: string) =>
+    request<HistoryEntry>(`/api/patients/${patientId}/history/${entryId}/stop`, {
+      method: "POST",
+      body: JSON.stringify({ ended_on }),
+    }),
+  removeHistory: (patientId: number, entryId: number, reason: string) =>
+    request<void>(`/api/patients/${patientId}/history/${entryId}/remove`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+  addLabs: (patientId: number, body: { taken_on: string; results: Record<string, number>; note?: string | null }) =>
+    request<LabResultSet>(`/api/patients/${patientId}/labs`, { method: "POST", body: JSON.stringify(body) }),
+  removeLabs: (patientId: number, labId: number, reason: string) =>
+    request<void>(`/api/patients/${patientId}/labs/${labId}/remove`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+  compareLabs: (patientId: number, previous?: number, current?: number) =>
+    request<LabComparison>(`/api/patients/${patientId}/compare/labs?${queryString({ previous, current })}`),
+  compareImaging: (patientId: number, previous?: number, current?: number) =>
+    request<ImagingComparison>(`/api/patients/${patientId}/compare/imaging?${queryString({ previous, current })}`),
   /** The password, or for an account with none (made with Google) its e-mail typed again. */
   deleteMe: (confirmation: { password: string } | { confirm_email: string }) =>
     request<void>("/api/auth/me", { method: "DELETE", body: JSON.stringify(confirmation) }),

@@ -19,7 +19,7 @@ from liversira_api.deps import ActorDep, DbDep, SettingsDep, UserDep
 from liversira_api.identity import actor_of
 from liversira_api.identity import google
 from liversira_api.identity.patients import new_public_ref
-from liversira_api.models import Case, PatientProfile, Prediction, User
+from liversira_api.models import Case, LabResult, MedicalHistoryEntry, PatientProfile, Prediction, User
 from liversira_api.policies import ACTIVE, DOCTOR, PATIENT, SYSTEM_ADMIN
 from liversira_api.policies.capabilities import capabilities, feature_flags
 from liversira_api.schemas import (AuthConfigOut, DeleteAccountRequest, GoogleExchangeRequest, LoginRequest, MeOut,
@@ -379,7 +379,8 @@ def _json(value) -> bytes:
             responses={200: {"content": {"application/zip": {}}, "description": "A zip of the user's own data"}})
 def export_me(user: UserDep, request: Request, db: DbDep) -> Response:
     """Everything stored for the signed-in user, as a zip: the account, each case (its review content,
-    report, inference records and image) and the legacy predictions. Only the user's own data."""
+    report, inference records and image) and the legacy predictions; for a patient, the medical record
+    their doctors keep (history, medicines, lab results). Only the user's own data."""
     storage = get_storage()
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
@@ -398,6 +399,15 @@ def export_me(user: UserDep, request: Request, db: DbDep) -> Response:
         predictions = [{c.name: getattr(p, c.name) for c in p.__table__.columns}
                        for p in db.scalars(select(Prediction).where(Prediction.user_id == user.id))]
         z.writestr("predictions.json", _json(predictions))
+        patient = db.scalar(select(PatientProfile).where(PatientProfile.user_id == user.id))
+        if patient is not None:
+            # A patient's own medical record (history, medicines, labs) as their doctors recorded it.
+            def rows(model):
+                return [{c.name: getattr(r, c.name) for c in r.__table__.columns
+                         if c.name not in ("patient_id", "removed_by_user_id")}
+                        for r in db.scalars(select(model).where(model.patient_id == patient.id,
+                                                                model.removed_at.is_(None)).order_by(model.id))]
+            z.writestr("medical_record.json", _json({"history": rows(MedicalHistoryEntry), "labs": rows(LabResult)}))
     audit.record(db, "account.export", actor=user, target_type="user", target_id=user.id, request=request,
                  commit=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d")

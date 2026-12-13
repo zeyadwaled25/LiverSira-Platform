@@ -37,6 +37,8 @@ export const mobileEn = {
   "m.rememberHint": "Stays signed in for 30 days. Leave it off on a shared phone.",
   "m.examined": "Examination: {date}",
   "m.published": "Report shared: {date}",
+  "m.dateHint": "Year-month-day, for example 2026-05-10",
+  "m.badDate": "Write the date as year-month-day, for example 2026-05-10, not in the future.",
 };
 
 export type MobileKey = keyof typeof mobileEn;
@@ -78,4 +80,6 @@ export const mobileAr: Record<MobileKey, string> = {
   "m.rememberHint": "يبقى الدخول مفعّلًا لمدة 30 يومًا. اتركه غير محدد على هاتف مشترك.",
   "m.examined": "الفحص: {date}",
   "m.published": "مشاركة التقرير: {date}",
+  "m.dateHint": "سنة-شهر-يوم، مثلًا 2026-05-10",
+  "m.badDate": "اكتب التاريخ بصيغة سنة-شهر-يوم، مثلًا 2026-05-10، وليس في المستقبل.",
 };

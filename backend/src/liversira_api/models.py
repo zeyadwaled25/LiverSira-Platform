@@ -1,10 +1,10 @@
 """Database tables: users, their cases, the AI inference records of each case, and the legacy predictions."""
 
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text, event
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text, event
 from sqlalchemy import true as sa_true
 from sqlalchemy.orm import Mapped, deferred, mapped_column, relationship
 
@@ -456,3 +456,52 @@ for _model, _what in ((ClinicalReview, "clinical reviews"), (ClinicalDecision, "
         raise ImmutableRecordError(f"{what} are append-only: add a new one instead")
 
     event.listen(_model, "before_update", _refuse)
+
+
+# ── The patient's medical record (Phase 2): history, medicines and lab results ──────────────────────
+
+class MedicalHistoryEntry(Base):
+    """One item of a patient's medical history, entered by a doctor of the care team: a procedure
+    (microwave ablation, RFA, TACE, resection, transplant...), a medicine the patient takes, a
+    condition or an allergy. Not AI output: what a doctor recorded.
+
+    An entry is never edited. A medicine is stopped by setting ``ended_on``; a wrong entry is removed
+    by the doctor who recorded it, with a reason (``removed_at``), and stays in the database.
+    """
+
+    __tablename__ = "medical_history_entries"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    patient_id: Mapped[int] = mapped_column(ForeignKey("patient_profiles.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))  # procedure, medication, condition, allergy
+    name: Mapped[str] = mapped_column(String(200))
+    detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_on: Mapped[date | None] = mapped_column(Date, nullable=True)  # a procedure's date
+    ended_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    recorded_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    ended_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    removed_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    removed_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+
+class LabResult(Base):
+    """One set of lab results from one day (liver panel, blood count, AFP...), entered by a doctor.
+
+    ``results`` maps a test code of ``liversira_api.records.LAB_TESTS`` to its number, in that test's
+    unit. Removed like a history entry (``removed_at``), never edited.
+    """
+
+    __tablename__ = "lab_results"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    patient_id: Mapped[int] = mapped_column(ForeignKey("patient_profiles.id", ondelete="CASCADE"), index=True)
+    taken_on: Mapped[date] = mapped_column(Date)
+    results: Mapped[dict[str, float]] = mapped_column(JSON)
+    note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    recorded_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    removed_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    removed_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)

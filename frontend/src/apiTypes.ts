@@ -421,3 +421,168 @@ export interface Examination {
   doctor_name: string;
   report: { body: string; published_at: string; revision_no: number; corrected: boolean } | null;
 }
+
+// ── The patient's whole record (Phase 2): history, medicines, labs, comparisons, summary ──
+
+export type HistoryKind = "procedure" | "medication" | "condition" | "allergy";
+
+export interface HistoryEntry {
+  id: number;
+  kind: HistoryKind;
+  name: string;
+  detail: string | null;
+  started_on: string | null;
+  ended_on: string | null;
+  /** A medicine still taken, a condition not ended. */
+  active: boolean;
+  created_at: string;
+  recorded_by_name: string | null;
+  recorded_by_me: boolean;
+}
+
+export interface HistoryInput {
+  kind: HistoryKind;
+  name: string;
+  detail?: string | null;
+  started_on?: string | null;
+  ended_on?: string | null;
+}
+
+export interface LabTest {
+  code: string;
+  name: string;
+  unit: string;
+  low: number | null;
+  high: number | null;
+  group: "liver" | "blood" | "kidney" | "tumour";
+}
+
+export interface LabResultSet {
+  id: number;
+  taken_on: string;
+  /** Test code to value, in the test's unit. */
+  results: Record<string, number>;
+  note: string | null;
+  created_at: string;
+  recorded_by_name: string | null;
+  recorded_by_me: boolean;
+}
+
+export type LabTrend = "improved" | "worsened" | "stable" | "changed" | "new" | "missing";
+
+export interface LabRow {
+  code: string;
+  name: string;
+  unit: string;
+  low: number | null;
+  high: number | null;
+  previous: number | null;
+  current: number | null;
+  previous_status: "low" | "normal" | "high" | null;
+  current_status: "low" | "normal" | "high" | null;
+  delta: number | null;
+  delta_percent: number | null;
+  trend: LabTrend | null;
+}
+
+export interface TimelineItem {
+  on: string;
+  kind: "examination" | "procedure" | "medication_start" | "medication_stop" | "condition" | "allergy" | "labs";
+  title: string;
+  ref_id: number;
+}
+
+export interface PatientRecord {
+  patient_id: number;
+  /** False on an older consent: only what this doctor recorded is shown. */
+  shared_history: boolean;
+  history: HistoryEntry[];
+  labs: LabResultSet[];
+  timeline: TimelineItem[];
+}
+
+export interface LabComparison {
+  previous: LabResultSet | null;
+  current: LabResultSet | null;
+  rows: LabRow[];
+}
+
+export interface CaseBrief {
+  id: number;
+  created_at: string;
+  image_name: string;
+  image_status: "ok" | "rejected";
+  image_label: string | null;
+  report_status: "ok" | "unavailable" | null;
+  lesion_mentioned: string | null;
+  lesion_count: string | null;
+  flag_count: number;
+  flag_fields: string[];
+  review_state: string;
+  interpretation: string | null;
+  next_action: NextAction | null;
+  reviewed_at: string | null;
+  doctor_name: string | null;
+  filed_by_me: boolean;
+}
+
+export interface ImagingRow {
+  field: "image_status" | "image_label" | "report_status" | "lesion_mentioned" | "lesion_count" | "flag_count" | "next_action";
+  previous: string | number | null;
+  current: string | number | null;
+  changed: boolean;
+}
+
+export interface ImagingComparison {
+  previous: CaseBrief | null;
+  current: CaseBrief | null;
+  rows: ImagingRow[];
+  examinations: CaseBrief[];
+}
+
+export interface AttentionPoint {
+  code:
+    | "no_imaging"
+    | "latest_flags"
+    | "unreviewed"
+    | "image_label_changed"
+    | "lesion_count_changed"
+    | "no_labs"
+    | "labs_outdated"
+    | "lab_worsened"
+    | "labs_worsened"
+    | "afp_high";
+  [key: string]: string | number | string[] | null | undefined;
+}
+
+export interface PatientSummary {
+  patient_id: number;
+  public_ref: string;
+  display_name: string;
+  age: number | null;
+  sex: string | null;
+  generated_at: string;
+  shared_history: boolean;
+  examinations: number;
+  latest_examination: CaseBrief | null;
+  previous_examination: CaseBrief | null;
+  imaging_changes: ImagingRow[];
+  labs_count: number;
+  latest_labs: LabResultSet | null;
+  abnormal: {
+    code: string;
+    name: string;
+    unit: string;
+    value: number;
+    status: "low" | "high";
+    low: number | null;
+    high: number | null;
+  }[];
+  lab_changes: LabRow[];
+  medications: HistoryEntry[];
+  past_medications: HistoryEntry[];
+  procedures: HistoryEntry[];
+  conditions: HistoryEntry[];
+  allergies: HistoryEntry[];
+  attention: AttentionPoint[];
+}
