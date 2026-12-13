@@ -3,6 +3,7 @@
 import { File as FsFile, Paths } from "expo-file-system";
 import { Platform } from "react-native";
 import type {
+  AuthConfig,
   CareLink,
   Case,
   CasePage,
@@ -66,6 +67,8 @@ let token: string | null = null;
 export const tokenStore = {
   get: () => token,
   load: async () => (token = await storage.get(TOKEN_KEY)),
+  /** Whether the current sign-in is kept on the phone ("Remember me"). */
+  remembered: async () => (await storage.get(TOKEN_KEY)) !== null,
   set: async (value: string, remember = true) => {
     token = value;
     if (remember) await storage.set(TOKEN_KEY, value);
@@ -117,7 +120,8 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
   }
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    if (response.status === 401 && current) onUnauthorized();
+    // Only a refused token signs out (its 401 says WWW-Authenticate: Bearer), not a mistyped password.
+    if (response.status === 401 && current && response.headers.get("WWW-Authenticate")) onUnauthorized();
     const detail = (body as { detail?: { code?: string; role?: Role } } | null)?.detail;
     const extra = detail && typeof detail === "object" && !Array.isArray(detail) ? detail : {};
     throw new ApiError(response.status, errorMessage(response.status, body), extra.code, extra.role);
@@ -298,6 +302,23 @@ export const api = {
     request<LabComparison>(`/api/patients/${patientId}/compare/labs?${queryString({ previous, current })}`),
   compareImaging: (patientId: number, previous?: number, current?: number) =>
     request<ImagingComparison>(`/api/patients/${patientId}/compare/imaging?${queryString({ previous, current })}`),
-  deleteMe: (password: string) =>
-    request<void>("/api/auth/me", { method: "DELETE", body: JSON.stringify({ password }) }),
+  /** The password, or for an account with none (made with Google) its e-mail typed again. */
+  deleteMe: (confirmation: { password: string } | { confirm_email: string }) =>
+    request<void>("/api/auth/me", { method: "DELETE", body: JSON.stringify(confirmation) }),
+  authConfig: () => request<AuthConfig>("/api/auth/config"),
+  /** Trade the ticket a Google sign-in came back with for a token (see googleSignIn.ts). */
+  googleExchange: (ticket: string, verifier: string) =>
+    request<TokenResponse>("/api/auth/google/exchange", { method: "POST", body: JSON.stringify({ ticket, verifier }) }),
+  /** Change the password, or set the first one of a Google account. Other sessions end. */
+  changePassword: (currentPassword: string | null, newPassword: string, remember: boolean) =>
+    request<TokenResponse>("/api/auth/password", {
+      method: "POST",
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword, remember }),
+    }),
 };
+
+/** The address that starts a Google sign-in in a browser. */
+export function googleStartUrl(params: { role: "DOCTOR" | "PATIENT"; remember: boolean; returnTo: string; challenge: string }) {
+  const query = queryString({ role: params.role, remember: params.remember, return_to: params.returnTo, challenge: params.challenge });
+  return `${API_URL}/api/auth/google/start?${query}`;
+}

@@ -13,10 +13,22 @@ export interface User {
   created_at: string;
   role?: Role;
   account_status?: string;
+  /** False for an account made with Google that never set a password. */
+  has_password?: boolean;
+  /** A Google account signs in to this account. */
+  google_linked?: boolean;
   /** Only from /api/auth/me. The web app uses them to show screens; the server checks every request. */
   verification_status?: string;
   capabilities?: string[];
   features?: Record<string, boolean>;
+}
+
+/** What the sign-in screens may offer on this server (GET /api/auth/config). */
+export interface AuthConfig {
+  google: boolean;
+  registration_open: boolean;
+  patient_signup: boolean;
+  remember_days: number;
 }
 
 export interface TokenResponse {

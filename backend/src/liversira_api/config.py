@@ -58,6 +58,15 @@ class Settings:
     # else) until the approvals are in. A demo turns it on explicitly with LIVERSIRA_PHASE2_REGISTRY=true.
     # Off: those endpoints answer 404 and the web app hides them.
     phase2_registry: bool | None = None
+    # Google sign-in (OAuth 2.0 / OpenID Connect, authorization code flow on the server). Both set: on.
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    # The address users reach the server at (https://...), for the Google redirect URI. Empty: read from
+    # each request (uvicorn's --proxy-headers gives the right scheme and host behind the Space's proxy).
+    public_url: str = ""
+    # Where a Google sign-in may return besides this server and the CORS origins: the phone app's scheme.
+    # ``exp://`` (Expo Go) is added outside production.
+    google_return_schemes: list[str] = field(default_factory=lambda: ["liversira"])
 
     def __post_init__(self) -> None:
         if self.phase2_registry is None:
@@ -66,6 +75,10 @@ class Settings:
     @property
     def production(self) -> bool:
         return self.environment == "production"
+
+    @property
+    def google_enabled(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret)
 
     @property
     def show_docs(self) -> bool:
@@ -106,6 +119,11 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         reverify_on_credential_change=_bool(env.get("LIVERSIRA_REVERIFY_ON_CREDENTIAL_CHANGE"), True),
         phase2_registry=_bool(env["LIVERSIRA_PHASE2_REGISTRY"], False) if env.get("LIVERSIRA_PHASE2_REGISTRY")
         else None,
+        google_client_id=env.get("LIVERSIRA_GOOGLE_CLIENT_ID", "").strip(),
+        google_client_secret=env.get("LIVERSIRA_GOOGLE_CLIENT_SECRET", "").strip(),
+        public_url=env.get("LIVERSIRA_PUBLIC_URL", "").strip().rstrip("/"),
+        google_return_schemes=_list(env["LIVERSIRA_GOOGLE_RETURN_SCHEMES"]) if env.get("LIVERSIRA_GOOGLE_RETURN_SCHEMES")
+        else defaults.google_return_schemes,
     )
 
 

@@ -23,7 +23,10 @@ class User(Base):
     # case-insensitive in practice (audit F-23).
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
     full_name: Mapped[str] = mapped_column(String(120))
+    # Empty for an account made with Google sign-in that never set a password (no password signs in).
     password_hash: Mapped[str] = mapped_column(String(100))
+    # Migration 0008: the Google account ("sub" of its ID token) linked to this account, if any.
+    google_sub: Mapped[str | None] = mapped_column(String(255), nullable=True, unique=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     # Slice 3 (migration 0004). One primary role per account (D-12); every account made before it is
     # a DOCTOR with full access to their own private research cases and nothing else (N-06).
@@ -36,6 +39,14 @@ class User(Base):
 
     predictions: Mapped[list["Prediction"]] = relationship(back_populates="user", cascade="all, delete-orphan")
     cases: Mapped[list["Case"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    @property
+    def has_password(self) -> bool:
+        return bool(self.password_hash)
+
+    @property
+    def google_linked(self) -> bool:
+        return self.google_sub is not None
+
     doctor_profile: Mapped["DoctorProfile | None"] = relationship(back_populates="user", cascade="all, delete-orphan",
                                                                   uselist=False)
 

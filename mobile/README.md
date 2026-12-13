@@ -18,6 +18,12 @@ English and Arabic (right to left, IBM Plex Sans Arabic) switch from Account wit
 (`LIVERSIRA_REMEMBER_DAYS` on the server); untick it on a shared phone and closing the app signs out.
 "Sign out everywhere" in Account ends every remembered sign-in of the account at once.
 
+**Continue with Google** appears when the server has Google sign-in set up ([DEPLOY.md](../DEPLOY.md#google-sign-in)).
+It opens Google in the phone's browser and comes back to the app through `liversira://auth`; the web
+version goes to Google and back to `/app/auth`. A Google account of another type (a patient on the
+Doctor tab) is named, with a button to its tab. Account shows whether Google is linked, and sets or
+changes the password.
+
 **Offline**, kept small on purpose: the account, the dashboard's counts and the first page of History,
 My care and My reports are saved in the app's private cache folder (not in iCloud or Google backups).
 With no connection, or while the demo server wakes up, the app opens with the remembered account and

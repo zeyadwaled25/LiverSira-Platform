@@ -4,7 +4,8 @@ import { api, setUnauthorizedHandler, tokenStore, type TokenResponse, type User 
 interface AuthState {
   user: User | null;
   loading: boolean;
-  signIn: (response: TokenResponse) => void;
+  /** `remember`: keep the sign-in after the browser is closed (default yes). */
+  signIn: (response: TokenResponse, remember?: boolean) => void;
   signOut: () => void;
   /** Sign out on every device: the server ends all of this account's sessions. */
   signOutEverywhere: () => Promise<void>;
@@ -28,8 +29,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signIn = useCallback(
-    (response: TokenResponse) => {
-      tokenStore.set(response.access_token);
+    (response: TokenResponse, remember = true) => {
+      tokenStore.set(response.access_token, remember);
       setUser(response.user);
       // The sign-in answer has no capabilities: read them (role, verification, features) at once.
       refresh().catch(() => {});
