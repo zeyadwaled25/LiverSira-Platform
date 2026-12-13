@@ -382,3 +382,8 @@ test("a linked patient's case filed by another doctor opens read only", async ()
   expect(await screen.findByRole("heading", { name: "Doctor's review" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Save review" })).not.toBeInTheDocument();
 });
+
+test("the top bar names the institution", async () => {
+  await renderAs({ ...base, role: "DOCTOR", verification_status: "APPROVED" }, "/account");
+  expect(screen.getByText("National Liver Institute")).toBeInTheDocument();
+});

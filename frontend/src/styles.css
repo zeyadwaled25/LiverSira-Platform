@@ -180,6 +180,30 @@ div.center {
   padding-inline-start: 1rem;
   border-inline-start: 1px solid var(--border);
 }
+.institution {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding-inline-start: 1rem;
+  border-inline-start: 1px solid var(--border);
+  min-width: 0;
+}
+.institution-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-2);
+  line-height: 1.25;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.institution-logo {
+  flex: none;
+  display: block;
+  object-fit: contain;
+  border-radius: 7px;
+}
 .app-foot {
   display: flex;
   align-items: center;
@@ -865,19 +889,43 @@ form label {
     gap: 0.5rem;
     padding: 0.6rem 1rem;
   }
+  /* On a phone the first row is the LiverSira name and the institution; the links and
+     the account share the second row, the links scrolling sideways if they need to. */
   .nav {
     order: 3;
-    flex: 1 0 100%;
+    flex: 1 1 0;
+    min-width: 0;
     margin-inline-start: 0;
     overflow-x: auto;
   }
-  .account {
+  .topbar::after {
+    content: "";
+    order: 2;
+    flex-basis: 100%;
+  }
+  .institution {
     margin-inline-start: auto;
     border-inline-start: none;
     padding-inline-start: 0;
   }
+  .institution-name {
+    max-width: 6.5rem;
+    font-size: 12px;
+    line-height: 1.2;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .account {
+    order: 4;
+    border-inline-start: none;
+    padding-inline-start: 0;
+  }
+  /* !important: a utility, so it wins over the element's own display (the user name in the top bar
+     sets inline-flex later in this file and stayed visible, pushing the account to a second row). */
   .hide-sm {
-    display: none;
+    display: none !important;
   }
   .app-foot {
     padding: 0.75rem 1rem;
@@ -1687,11 +1735,12 @@ a.stat:hover {
   }
 }
 @media (max-width: 640px) {
+  /* Under the top bar's two rows. */
   .menu {
     position: fixed;
     inset-inline: 0.75rem;
     width: auto;
-    top: 60px;
+    top: 108px;
   }
   .nudge {
     padding: 0.45rem 1rem;

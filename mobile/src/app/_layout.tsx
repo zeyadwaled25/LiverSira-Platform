@@ -6,7 +6,7 @@ import {
 } from "@expo-google-fonts/ibm-plex-sans-arabic";
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from "@expo-google-fonts/inter";
 import { useFonts } from "expo-font";
-import { router } from "expo-router";
+import { router, type Href } from "expo-router";
 import { Stack } from "expo-router/js-stack";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
@@ -76,6 +76,33 @@ function Screens({ ready }: { ready: boolean }) {
 
   if (!done) return null;
 
+  /** The back arrow of a screen's header. A screen opened from a link, or after a reload on the web,
+   * has nothing to go back to: with a `fallback` the arrow then goes up to where the screen belongs
+   * (a case to History, a patient to Patients) instead of disappearing. */
+  const backButton = (fallback?: Href) =>
+    function BackButton({ canGoBack }: { canGoBack?: boolean }) {
+      return canGoBack || fallback ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("m.back")}
+          onPress={() => (canGoBack || !fallback ? router.back() : router.replace(fallback))}
+          hitSlop={8}
+          // A quiet round button: a soft grey circle and a dark chevron, a little darker when pressed.
+          style={({ pressed }) => ({
+            width: 36,
+            height: 36,
+            borderRadius: 18,
+            marginHorizontal: 12,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: pressed ? colors.border : colors.infoBg,
+          })}
+        >
+          <Icon name={rtl ? "chevron-right" : "chevron-left"} size={22} color={colors.text} />
+        </Pressable>
+      ) : null;
+    };
+
   return (
     // The whole app follows the language's direction, at once, without a restart.
     <View style={{ flex: 1, direction: rtl ? "rtl" : "ltr" }}>
@@ -86,20 +113,9 @@ function Screens({ ready }: { ready: boolean }) {
           headerTitleStyle: { fontFamily: fonts[lang].semibold, color: colors.text },
           headerStyle: { backgroundColor: colors.card },
           cardStyle: { backgroundColor: colors.bg },
-          // The header is drawn in JavaScript, so it follows the language's direction; the back arrow
-          // points the way the screens move.
-          headerLeft: ({ canGoBack }) =>
-            canGoBack ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t("m.back")}
-                onPress={() => router.back()}
-                hitSlop={12}
-                style={{ paddingHorizontal: 16 }}
-              >
-                <Icon name={rtl ? "arrow-right" : "arrow-left"} size={22} color={colors.action} />
-              </Pressable>
-            ) : null,
+          // The header is drawn in JavaScript, so it follows the language's direction; the back
+          // chevron points the way the screens move. The home tabs have their own header and no back.
+          headerLeft: backButton(),
         }}
       >
         <Stack.Screen name="index" options={{ headerShown: false }} />
@@ -108,13 +124,16 @@ function Screens({ ready }: { ready: boolean }) {
         </Stack.Protected>
         <Stack.Protected guard={role === "DOCTOR"}>
           <Stack.Screen name="doctor" options={{ headerShown: false }} />
-          <Stack.Screen name="case/[id]" options={{ title: t("case.title") }} />
-          <Stack.Screen name="patients/[id]" options={{ title: t("patients.title") }} />
-          <Stack.Screen name="verification" options={{ title: t("verify.title") }} />
+          <Stack.Screen name="case/[id]" options={{ title: t("case.title"), headerLeft: backButton("/doctor/history") }} />
+          <Stack.Screen
+            name="patients/[id]"
+            options={{ title: t("patients.title"), headerLeft: backButton("/doctor/patients") }}
+          />
+          <Stack.Screen name="verification" options={{ title: t("verify.title"), headerLeft: backButton("/doctor") }} />
         </Stack.Protected>
         <Stack.Protected guard={role === "PATIENT"}>
           <Stack.Screen name="patient" options={{ headerShown: false }} />
-          <Stack.Screen name="exam/[id]" options={{ title: t("care.report") }} />
+          <Stack.Screen name="exam/[id]" options={{ title: t("care.report"), headerLeft: backButton("/patient/reports") }} />
         </Stack.Protected>
         <Stack.Protected guard={!!user && role !== "DOCTOR" && role !== "PATIENT"}>
           <Stack.Screen name="admin" options={{ title: t("nav.admin") }} />

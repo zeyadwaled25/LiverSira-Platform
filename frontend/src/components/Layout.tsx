@@ -4,6 +4,7 @@ import { homeFor } from "../api";
 import { useAuth } from "../auth";
 import { useI18n } from "../i18n";
 import { InfoIcon } from "./Icons";
+import Institution from "./Institution";
 import Logo from "./Logo";
 import { SkeletonPage } from "./Skeleton";
 import UserMenu from "./UserMenu";
@@ -68,6 +69,8 @@ export default function Layout() {
             </>
           )}
         </nav>
+        {/* The institution the app is made for, on the far side from the LiverSira name. */}
+        <Institution />
         <div className="account">
           <UserMenu />
         </div>
