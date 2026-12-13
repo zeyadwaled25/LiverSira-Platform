@@ -23,8 +23,6 @@ export const en = {
   "disclaimer.rest": "The diagnosis stays with the doctor: results do not confirm or rule out HCC.",
   "common.loading": "Loading…",
   "common.error": "Something went wrong.",
-  "common.back": "Back",
-  "common.backLabel": "Back to the previous page",
 
   // auth
   "auth.intro":
@@ -565,8 +563,6 @@ export const ar: Record<Key, string> = {
   "disclaimer.rest": "التشخيص قرار الطبيب: النتائج لا تؤكد ولا تستبعد سرطان الكبد (HCC).",
   "common.loading": "جارٍ التحميل…",
   "common.error": "حدث خطأ ما.",
-  "common.back": "رجوع",
-  "common.backLabel": "الرجوع إلى الصفحة السابقة",
 
   "auth.intro":
     "أداة بحثية تقرأ صورة ألتراساوند واحدة للكبد، ومعها تقرير الأشعة من نفس الفحص إن وُجد. تعرض ما وجده كل نموذج، ومن أين في التقرير جاءت كل معلومة، وما الذي يحتاج إلى مراجعة.",

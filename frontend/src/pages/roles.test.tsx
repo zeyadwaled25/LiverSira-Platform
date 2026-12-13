@@ -383,14 +383,7 @@ test("a linked patient's case filed by another doctor opens read only", async ()
   expect(screen.queryByRole("button", { name: "Save review" })).not.toBeInTheDocument();
 });
 
-test("the top bar names the institution, and a page opened directly goes back to where it belongs", async () => {
+test("the top bar names the institution", async () => {
   await renderAs({ ...base, role: "DOCTOR", verification_status: "APPROVED" }, "/account");
   expect(screen.getByText("National Liver Institute")).toBeInTheDocument();
-  // Opened directly (no earlier page in the tab): Back goes up to the doctor's home.
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Back to the previous page" }));
-  });
-  expect(await screen.findByRole("heading", { name: /Welcome, A/ })).toBeInTheDocument();
-  // A section's own page has no back button.
-  expect(screen.queryByRole("button", { name: "Back to the previous page" })).not.toBeInTheDocument();
 });

@@ -86,10 +86,19 @@ function Screens({ ready }: { ready: boolean }) {
           accessibilityRole="button"
           accessibilityLabel={t("m.back")}
           onPress={() => (canGoBack || !fallback ? router.back() : router.replace(fallback))}
-          hitSlop={12}
-          style={{ paddingHorizontal: 16 }}
+          hitSlop={8}
+          // A quiet round button: a soft grey circle and a dark chevron, a little darker when pressed.
+          style={({ pressed }) => ({
+            width: 36,
+            height: 36,
+            borderRadius: 18,
+            marginHorizontal: 12,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: pressed ? colors.border : colors.infoBg,
+          })}
         >
-          <Icon name={rtl ? "arrow-right" : "arrow-left"} size={22} color={colors.action} />
+          <Icon name={rtl ? "chevron-right" : "chevron-left"} size={22} color={colors.text} />
         </Pressable>
       ) : null;
     };
@@ -104,8 +113,8 @@ function Screens({ ready }: { ready: boolean }) {
           headerTitleStyle: { fontFamily: fonts[lang].semibold, color: colors.text },
           headerStyle: { backgroundColor: colors.card },
           cardStyle: { backgroundColor: colors.bg },
-          // The header is drawn in JavaScript, so it follows the language's direction; the back arrow
-          // points the way the screens move.
+          // The header is drawn in JavaScript, so it follows the language's direction; the back
+          // chevron points the way the screens move. The home tabs have their own header and no back.
           headerLeft: backButton(),
         }}
       >

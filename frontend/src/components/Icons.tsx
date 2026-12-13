@@ -137,10 +137,3 @@ export const UsersIcon = (p: { size?: number }) => (
     <path d="M16 4.5a3.5 3.5 0 010 7M18 14.8c2.2.6 3.5 2.4 3.5 5.2" />
   </Icon>
 );
-
-/** Points back: left in English; the CSS turns it to point right in Arabic. */
-export const ArrowBackIcon = (p: { size?: number }) => (
-  <Icon {...p} className="flip-rtl">
-    <path d="M19 12H5M11 18l-6-6 6-6" />
-  </Icon>
-);

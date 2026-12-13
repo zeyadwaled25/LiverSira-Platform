@@ -180,15 +180,6 @@ div.center {
   padding-inline-start: 1rem;
   border-inline-start: 1px solid var(--border);
 }
-.topbar .btn.back-btn {
-  gap: 0.35rem;
-  padding-inline: 0.5rem 0.7rem;
-  margin-inline-start: -0.5rem;
-  color: var(--action);
-}
-[dir="rtl"] .flip-rtl {
-  transform: scaleX(-1);
-}
 .institution {
   display: flex;
   align-items: center;
@@ -898,7 +889,7 @@ form label {
     gap: 0.5rem;
     padding: 0.6rem 1rem;
   }
-  /* On a phone the first row is the LiverSira name (with Back) and the institution; the links and
+  /* On a phone the first row is the LiverSira name and the institution; the links and
      the account share the second row, the links scrolling sideways if they need to. */
   .nav {
     order: 3;
