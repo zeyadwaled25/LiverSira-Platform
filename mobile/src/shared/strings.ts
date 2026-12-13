@@ -11,6 +11,10 @@ export type Lang = "en" | "ar";
 
 export const en = {
   "app.badge": "Research prototype",
+  // The institution the app is made for, shown in the header beside the LiverSira name (web top bar,
+  // mobile home). Change it here, in both languages; the logo is in components/Institution.tsx.
+  "institution.name": "Liver Institute",
+  "institution.label": "Made for {name}",
   "nav.new": "New case",
   "nav.history": "History",
   "nav.about": "About the model",
@@ -549,6 +553,8 @@ export type Key = keyof typeof en;
 
 export const ar: Record<Key, string> = {
   "app.badge": "نموذج بحثي أولي",
+  "institution.name": "معهد الكبد",
+  "institution.label": "مصمم لـ{name}",
   "nav.new": "حالة جديدة",
   "nav.history": "السجل",
   "nav.about": "عن النموذج",

@@ -1,4 +1,5 @@
 import { Tabs } from "expo-router/js-tabs";
+import { BrandHeader } from "../../components/BrandHeader";
 import { tabIcon, useTabScreenOptions } from "../../components/tabOptions";
 import { useAuth } from "../../lib/auth";
 import { useI18n } from "../../lib/i18n";
@@ -11,7 +12,12 @@ export default function DoctorTabs() {
   const phase2 = !!user?.features?.phase2_registry;
   return (
     <Tabs screenOptions={screenOptions}>
-      <Tabs.Screen name="index" options={{ title: t("nav.dashboard"), tabBarIcon: tabIcon("home") }} />
+      {/* The home tab shows the LiverSira and institution header instead of a "Dashboard" title; the tab
+          keeps its name. */}
+      <Tabs.Screen
+        name="index"
+        options={{ title: t("nav.dashboard"), tabBarIcon: tabIcon("home"), header: () => <BrandHeader /> }}
+      />
       <Tabs.Screen name="new" options={{ title: t("nav.new"), tabBarIcon: tabIcon("plus-circle") }} />
       <Tabs.Screen name="history" options={{ title: t("nav.history"), tabBarIcon: tabIcon("clock") }} />
       <Tabs.Screen
