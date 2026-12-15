@@ -85,6 +85,62 @@ test("a system administrator gets the admin screens and no case screens", async 
   expect(screen.getByText("No doctor is waiting for review.")).toBeInTheDocument();
 });
 
+test("the administrator's model monitoring shows counts beside the Validation baseline, and no report", async () => {
+  const measure = (measure: string, count: number, base: number, watch = false) => ({
+    measure,
+    count,
+    rate: count / 4,
+    baseline_count: base,
+    baseline_rate: base / 1389,
+    watch,
+    must_be_zero: measure === "not_ready_field_with_value",
+  });
+  const monitoring = vi.spyOn(api, "monitoring").mockResolvedValue({
+    generated_at: "2026-12-15T10:00:00Z",
+    days: null,
+    nlp: {
+      reports: 4,
+      failed: 0,
+      measures: [
+        measure("needs_review", 2, 20),
+        measure("count_from_c3_above_0", 1, 0, true),
+        measure("flag presence_count_conflict", 1, 0, true),
+        measure("count source C3", 2, 740),
+      ],
+      versions: { "pipeline 1.2.0, schema 1.1, P1 333d4e2aed0c, clinicalbert seed 42, weights 8145de7fcecf": 4 },
+      model_versions: { "release 1.0.0 · pipeline 1.2.0 · parser 1.2.0": 4 },
+      baseline: { reports: 1389, source: "results/nlp/phase10/monitor_validation.json", note: "", versions: {} },
+    },
+    liver_filter: {
+      reports: 4,
+      measured: 4,
+      not_measured: 0,
+      empty_output: 0,
+      dropped_any: 2,
+      dropped_lesion_sentence: 1,
+      kept_share_median: 0.8,
+      kept_share_under_half: 1,
+    },
+    cv: { images: 5, statuses: { succeeded: 5 }, decisions: { HCC: 5 }, versions: {} },
+    review_order: { critical: 1, review: 1, c3_count: 1, none: 2 },
+  });
+  await renderAs({ ...base, role: "SYSTEM_ADMIN" });
+  await act(async () => fireEvent.click(screen.getByRole("tab", { name: "Model monitoring" })));
+  expect(monitoring).toHaveBeenCalledWith(null);
+  const reader = await screen.findByRole("region", { name: "Report reader" });
+  const row = screen.getAllByText("Count above 0 estimated by C3")[0].closest("tr")!;
+  expect(row).toHaveTextContent("25.0% (1)");
+  expect(row).toHaveTextContent("0.0% (0)");
+  expect(reader).toHaveTextContent("4 reports read · 0 could not be read");
+  const filter = screen.getByRole("region", { name: "Liver-text filter" });
+  expect(filter).toHaveTextContent("A dropped sentence names a lesion and no other organ (possible loss)1");
+  expect(screen.getByRole("region", { name: "Review order" })).toHaveTextContent("Count estimated by C3, no flag1");
+  await act(async () =>
+    fireEvent.change(screen.getByRole("combobox", { name: "Period" }), { target: { value: "7" } }),
+  );
+  expect(monitoring).toHaveBeenLastCalledWith(7);
+});
+
 test("a doctor sees the verification screen, and asking for review needs the details first", async () => {
   await renderAs({ ...base, role: "DOCTOR" }, "/verification");
   expect(screen.getByRole("heading", { name: "Doctor verification" })).toBeInTheDocument();

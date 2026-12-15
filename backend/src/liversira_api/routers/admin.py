@@ -1,22 +1,27 @@
-"""System administration (SYSTEM_ADMIN only): account status and the audit trail (metadata only).
+"""System administration (SYSTEM_ADMIN only): account status, the audit trail (metadata only) and
+model monitoring (aggregates only).
 
-An admin never sees case content, images, reports or model outputs here (baseline §3.2).
+An admin never sees case content, images, reports or a single model output here (baseline §3.2):
+the monitoring page counts outputs, it does not show one.
 Doctor verification decisions are in ``routers/verification.py``.
 """
 
-from datetime import datetime
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
-from liversira_api import audit
-from liversira_api.deps import ActorDep, DbDep
+from liversira_api import audit, monitoring
+from liversira_api.ai import registry
+from liversira_api.cases import REVIEW_PRIORITIES
+from liversira_api.deps import ActorDep, DbDep, SettingsDep
 from liversira_api.identity import actor_of
-from liversira_api.models import AuditEvent, User
+from liversira_api.models import AIInference, AuditEvent, Case, User
 from liversira_api.policies import ACTIVE, forbidden, not_found, require
-from liversira_api.policies.admin import can_manage_accounts, can_view_audit
+from liversira_api.policies.admin import can_manage_accounts, can_view_audit, can_view_monitoring
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 ADMINS_ONLY = "Only a system administrator can do this"
@@ -130,3 +135,98 @@ def list_audit(actor: ActorDep, db: DbDep, action: str | None = None, actor_user
     rows = db.scalars(select(AuditEvent).where(*where).order_by(AuditEvent.id.desc()).limit(limit)
                       .offset(offset)).all()
     return AuditPage(items=rows, total=total)
+
+
+# ── model monitoring ───────────────────────────────────────────
+
+BASELINE_NOTE = ("Validation, 1,389 CT reports. P1 was trained on them, so the baseline's presence numbers are "
+                 "optimistic. No report in it is an ultrasound report.")
+
+
+class MeasureOut(BaseModel):
+    measure: str
+    count: int
+    rate: float | None
+    baseline_count: int | None
+    baseline_rate: float | None
+    watch: bool = Field(..., description="One of the measures the NLP model card says to watch first")
+    must_be_zero: bool
+
+
+class BaselineOut(BaseModel):
+    reports: int
+    source: str
+    note: str
+    versions: dict[str, int]
+
+
+class NlpMonitoringOut(BaseModel):
+    reports: int = Field(..., description="Report pipeline runs that gave a record")
+    failed: int = Field(..., description="Runs where the report model could not run")
+    measures: list[MeasureOut]
+    versions: dict[str, int] = Field(..., description="Records per pipeline version line; more than one is a warning")
+    model_versions: dict[str, int]
+    baseline: BaselineOut | None
+
+
+class LiverFilterOut(BaseModel):
+    reports: int
+    measured: int
+    not_measured: int = Field(..., description="Saved before the Platform stored the filter's counts")
+    empty_output: int = Field(..., description="The filter found no liver text in a non-empty report")
+    dropped_any: int = Field(..., description="The filter dropped at least one sentence")
+    dropped_lesion_sentence: int = Field(..., description="A dropped sentence names a lesion and no organ other "
+                                                          "than the liver: a possible loss (Amendment 10, 4.1)")
+    kept_share_median: float | None
+    kept_share_under_half: int
+
+
+class CvMonitoringOut(BaseModel):
+    images: int
+    statuses: dict[str, int]
+    decisions: dict[str, int]
+    versions: dict[str, int]
+
+
+class MonitoringOut(BaseModel):
+    generated_at: datetime
+    days: int | None = Field(..., description="The window: the last N days, or null for everything stored")
+    nlp: NlpMonitoringOut
+    liver_filter: LiverFilterOut
+    cv: CvMonitoringOut
+    review_order: dict[str, int] = Field(..., description="Cases by review priority: critical, review, c3_count, none")
+
+
+@router.get("/monitoring", response_model=MonitoringOut)
+def model_monitoring(actor: ActorDep, db: DbDep, settings: SettingsDep,
+                     days: Annotated[int | None, Query(ge=1, le=3660, description="Only the last N days")] = None
+                     ) -> MonitoringOut:
+    """How the two models behave on this Platform: counts and rates over the stored inference records,
+    beside the AI's Validation baseline (``monitor_validation.json``). Aggregates only: no report text,
+    no image, no case, patient or user id."""
+    require(can_view_monitoring(actor), forbidden(ADMINS_ONLY))
+    now = datetime.now(timezone.utc)
+    where = [AIInference.created_at >= now - timedelta(days=days)] if days else []
+    rows = db.execute(select(AIInference.kind, AIInference.status, AIInference.output, AIInference.model_version,
+                             AIInference.upstream_preprocessing).where(*where)).all()
+    nlp_rows = [r for r in rows if r.kind == "nlp"]
+    records = [r for r in nlp_rows if r.status == "succeeded" and r.output]
+    summary = monitoring.nlp_summary(r.output for r in records)
+    baseline = registry.nlp_monitor_baseline(settings.ml_root)
+    nlp = NlpMonitoringOut(
+        reports=summary["reports"], failed=sum(r.status == "failed" for r in nlp_rows),
+        measures=monitoring.measures(summary, baseline), versions=summary["versions"],
+        model_versions=dict(Counter(r.model_version or "unknown" for r in records)),
+        baseline=BaselineOut(reports=baseline["reports"], source=registry.NLP_MONITOR_BASELINE.as_posix(),
+                             note=BASELINE_NOTE, versions=baseline.get("versions") or {}) if baseline else None)
+    filter_runs = [((r.upstream_preprocessing or {}).get("liver_text_filter") or {}).get("run") for r in records]
+
+    case_where = [Case.created_at >= now - timedelta(days=days)] if days else []
+    priorities = dict(db.execute(select(Case.review_priority, func.count()).where(*case_where)
+                                 .group_by(Case.review_priority)).all())
+    review_order = {name: priorities.get(p, 0) for p, name in REVIEW_PRIORITIES.items()}
+    review_order["none"] = priorities.get(None, 0)
+    return MonitoringOut(
+        generated_at=now, days=days, nlp=nlp, liver_filter=monitoring.liver_filter_summary(filter_runs),
+        cv=monitoring.cv_summary((r.status, r.output, r.model_version) for r in rows if r.kind == "cv"),
+        review_order=review_order)

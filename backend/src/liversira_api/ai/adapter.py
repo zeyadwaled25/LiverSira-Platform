@@ -12,6 +12,7 @@ This is the only module of the API that imports ``liversira_ai`` (audit Slice 1,
 """
 
 import logging
+import re
 import threading
 from pathlib import Path
 from typing import Any, Protocol
@@ -39,7 +40,7 @@ UNAVAILABLE_DETAIL = "The model files are missing or do not match their frozen h
 # The keys of the AI package's own outputs, stored verbatim in ``ai_inferences.output``. Everything
 # else in a response (explanations, caveats, the lesion statement) is the Platform's presentation.
 CV_OUTPUT_KEYS = ("status", "decision", "p_hcc", "threshold", "colored_fraction", "warning", "note")
-NLP_PRESENTATION_KEYS = ("lesion_statement", "explanation", "caveats", "model")
+NLP_PRESENTATION_KEYS = ("lesion_statement", "explanation", "caveats", "model", "liver_filter")
 LESION_STATEMENT_SOURCE = ("parser_v1_2 presence decision, shown by the Platform; RESEARCH_ONLY, not part of "
                            "the Phase 9 routing (audit F-05, decision N-02)")
 
@@ -129,6 +130,42 @@ def extract_liver_text(text: str):
     return ai_extract(text)
 
 
+LIVER_FILTER_STATS_VERSION = "1"
+_SENTENCE_BREAK = re.compile(r"(?<=[.;!?])\s+|\n+")
+
+
+def liver_filter_stats(original: str, liver) -> dict[str, Any]:
+    """What the frozen liver-text filter kept of one report, as numbers only: no text leaves here.
+
+    The filter has known losses (LiverSira-AI Amendment 10, section 4.1): it can drop a liver lesion
+    sentence that names no organ (after a lymph-node sentence) or a liver whose name an OCR copy
+    damaged. ``dropped_lesion_sentences`` counts the dropped sentences that name a lesion (parser
+    v1.2's own lesion words) and no organ other than the liver (the filter's own ``organs_in``): a
+    sentence about the kidney or the spleen is meant to go, one like these may be a loss. It is a
+    signal for the monitoring page, not a verdict on the report.
+    """
+    from liversira_ai.nlp.liver_text import organs_in
+    from liversira_ai.nlp.parser_v1_2 import _LESION_RE
+
+    text = original or ""
+    pieces, cursor = [], 0
+    for start, end in sorted(liver.spans):
+        pieces.append(text[cursor:start])
+        cursor = max(cursor, end)
+    pieces.append(text[cursor:])
+    dropped = [s for s in _SENTENCE_BREAK.split("\n".join(pieces)) if any(ch.isalnum() for ch in s)]
+    lesion = [s for s in dropped if _LESION_RE.search(s) and not (organs_in(s) - {"liver"})]
+
+    def chars(value: str) -> int:
+        return sum(not ch.isspace() for ch in value)
+
+    total, kept = chars(text), chars(liver.text)
+    return {"version": LIVER_FILTER_STATS_VERSION, "input_chars": total, "kept_chars": kept,
+            "kept_share": round(kept / total, 4) if total else None,
+            "empty_output": bool(total) and not kept, "dropped_sentences": len(dropped),
+            "dropped_lesion_sentences": len(lesion)}
+
+
 def colour_rule():
     """The image model's colour check: (``colored_fraction`` function, ``MAX_COLORED_FRACTION``)."""
     from liversira_ai.cv.calipers import MAX_COLORED_FRACTION, colored_fraction
@@ -188,6 +225,8 @@ def report_response(original: str, liver, record: dict[str, Any]) -> dict[str, A
         "caveats": REPORT_CAVEATS,
         "model": REPORT_MODEL["name"],
         "versions": record["versions"],
+        # Numbers only, for the monitoring page; kept with the inference record, not in its output.
+        "liver_filter": liver_filter_stats(original, liver),
     }
 
 
@@ -257,6 +296,12 @@ def nlp_record(models: Models, result: dict[str, Any] | None, input_sha256: str,
     # The AI package's own versions block, untouched (it says the liver-text filter did not run in the
     # pipeline, which is true); the filter the Platform ran is in ``upstream_preprocessing``.
     provenance["pipeline_versions"] = result.get("versions")
+    if result.get("liver_filter") is not None:
+        # What the filter kept of this report (counts only), beside the filter's version. A new dict:
+        # ``provenance`` is a shallow copy of the cached metadata.
+        upstream = dict(provenance.get("upstream_preprocessing") or {})
+        upstream["liver_text_filter"] = {**(upstream.get("liver_text_filter") or {}), "run": result["liver_filter"]}
+        provenance["upstream_preprocessing"] = upstream
     if provenance.get("runtime") is not None and (result.get("versions") or {}).get("device"):
         provenance["runtime"] = {**provenance["runtime"], "device": result["versions"]["device"]}
     return InferenceRecord(kind="nlp", status="succeeded", output=output, provenance=provenance,

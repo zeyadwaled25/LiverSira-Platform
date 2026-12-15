@@ -595,3 +595,44 @@ export interface PatientSummary {
   allergies: HistoryEntry[];
   attention: AttentionPoint[];
 }
+
+/** GET /api/admin/monitoring: counts and rates only, never a report, image, case or patient. */
+export interface MonitoringMeasure {
+  measure: string;
+  count: number;
+  rate: number | null;
+  baseline_count: number | null;
+  baseline_rate: number | null;
+  watch: boolean;
+  must_be_zero: boolean;
+}
+
+export interface Monitoring {
+  generated_at: string;
+  days: number | null;
+  nlp: {
+    reports: number;
+    failed: number;
+    measures: MonitoringMeasure[];
+    versions: Record<string, number>;
+    model_versions: Record<string, number>;
+    baseline: { reports: number; source: string; note: string; versions: Record<string, number> } | null;
+  };
+  liver_filter: {
+    reports: number;
+    measured: number;
+    not_measured: number;
+    empty_output: number;
+    dropped_any: number;
+    dropped_lesion_sentence: number;
+    kept_share_median: number | null;
+    kept_share_under_half: number;
+  };
+  cv: {
+    images: number;
+    statuses: Record<string, number>;
+    decisions: Record<string, number>;
+    versions: Record<string, number>;
+  };
+  review_order: Record<"critical" | "review" | "c3_count" | "none", number>;
+}

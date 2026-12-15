@@ -100,6 +100,7 @@ routes need `Authorization: Bearer <token>`, and each user sees only their own c
 | POST | `/api/cases/{id}/patient-report/publish` | Phase 2: release the newest revision. 409 with `blockers` without a review acknowledging every flag, or without a usable image result and no MANUAL_REVIEW decision |
 | GET | `/api/me/examinations` · `/api/me/examinations/{id}` | Phase 2, PATIENT: their examinations with a neutral status, and the published report only (an allowlist: never AI output) |
 | GET | `/api/admin/audit` | SYSTEM_ADMIN: the audit trail, newest first: `action`, `actor_user_id`, `target_type`, `target_id` |
+| GET | `/api/admin/monitoring` | SYSTEM_ADMIN: model monitoring, aggregates only (no report text, image, case, patient or user id): the report pipeline's measures beside the Validation baseline (`ml/results/nlp/phase10/monitor_validation.json`), the liver-text filter's drops, the image model's runs and the review order. `days` limits it to the last N days. See [Model monitoring](#model-monitoring) |
 | GET | `/api/auth/me/export` | A zip of the user's own data: account, cases (review content, report, inference records, image) and legacy predictions |
 | DELETE | `/api/auth/me` | `{password}` → 204. Deletes the account with all its cases, images, reports, records and predictions. 401 on a wrong password |
 | GET | `/api/models` | The two models, whether each is loaded or unavailable, and their versions (`version`, `version_label`, `release` for the report model, `validation_status`), read from the AI package's frozen files. The reason a model is unavailable is only in the server log |
@@ -226,6 +227,26 @@ report pipeline. `provenance_completeness` is `complete`, `partial` (a field was
 `legacy_partial` for cases saved before migration 0002, which are backfilled from their stored
 content with null checksums (never invented). `model_versions` lists every version served, all
 `RESEARCH_ONLY`.
+
+## Model monitoring
+
+`GET /api/admin/monitoring` (the admin's **Model monitoring** tab) counts what the models gave on this
+server. It reads the stored inference records and never returns one.
+
+- **Report reader:** the measures of LiverSira-AI's `scripts/nlp/monitor.py` (same names, same
+  counting; a test checks them against the script on its 20 fixed records), each beside its rate on
+  Validation (1,389 CT reports, `monitor_validation.json`). The ones to watch first, from the NLP model
+  card: `flag presence_count_conflict`, `count_from_c3_above_0`, `empty_input`, and
+  `not_ready_field_with_value` (must stay 0). More than one version line is a warning.
+- **Liver-text filter:** the Platform runs the frozen filter on the full report before the pipeline.
+  Since this change each NLP record stores what it kept, as numbers only
+  (`upstream_preprocessing.liver_text_filter.run`: characters in and kept, sentences dropped, whether
+  no liver text was left). `dropped_lesion_sentences` counts dropped sentences that name a lesion
+  (parser v1.2's lesion words) and no organ other than the liver (the filter's own `organs_in`): the
+  known losses of Amendment 10, section 4.1 look like that. It is a signal, not a verdict. Records saved
+  before have no counts (`not_measured`).
+- **Image model:** runs by status (classified, refused, failed) and decision.
+- **Review order:** cases by `review_priority`.
 
 ## What is explained, and what is not
 

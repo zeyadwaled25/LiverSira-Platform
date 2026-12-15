@@ -27,6 +27,7 @@ log = logging.getLogger(__name__)
 CV_MODEL_DIR = Path("models") / "cv" / "square_layer4_rrc"
 NLP_FREEZE = Path("results") / "nlp" / "phase8" / "candidates_freeze.json"
 NLP_ROUTING = Path("results") / "nlp" / "phase8" / "phase8_results.json"
+NLP_MONITOR_BASELINE = Path("results") / "nlp" / "phase10" / "monitor_validation.json"
 AI_COMMIT_FILE = "AI_COMMIT"  # written into the deploy bundle's ml/ by make_space.py (it has no .git)
 
 # Validation and release status of every model this Platform serves (baseline §2.2 ModelVersion).
@@ -136,6 +137,17 @@ def nlp_metadata(ml_root: Path) -> dict[str, Any]:
         "ai_repo_commit": ai_repo_commit(ml_root),
         "label": f"NLP release {RELEASE} · pipeline {pipeline.PIPELINE_VERSION} · parser v{PARSER_VERSION}",
     }
+
+
+@lru_cache(maxsize=8)
+def nlp_monitor_baseline(ml_root: Path) -> dict[str, Any] | None:
+    """The AI package's monitoring baseline: the pipeline's rates on the 1,389 Validation reports
+    (``scripts/nlp/monitor.py --validation``). None when the file is not there (logged)."""
+    try:
+        return json.loads((ml_root / NLP_MONITOR_BASELINE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        log.warning("no NLP monitoring baseline in %s", ml_root, exc_info=True)
+        return None
 
 
 def runtime(device: Any = None) -> dict[str, Any]:
