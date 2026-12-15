@@ -43,7 +43,7 @@
       "state": "not_mentioned",
       "value": "Not mentioned in the report"
     },
-    "model_details": "Report reader · pipeline 1.2 · parser v1.2",
+    "model_details": "Report reader · NLP release 1.0.0 · pipeline 1.2 · parser v1.2",
     "pipeline_flags": [],
     "result": {
       "caveats": [
@@ -83,7 +83,7 @@
       },
       "liver_described": true,
       "liver_text": "FINDINGS: Liver measures 14.5 cm in craniocaudal span. Echotexture is mildly increased, consistent with grade I fatty infiltration. Hepatic and portal veins are patent with normal flow direction. IMPRESSION: Grade I fatty liver.",
-      "model": "NLP pipeline 1.2 (P1 presence + hybrid H count)",
+      "model": "NLP release 1.0.0: pipeline 1.2 (P1 presence + hybrid H count)",
       "needs_review": false,
       "presence_score": 0.1,
       "review_flags": [],

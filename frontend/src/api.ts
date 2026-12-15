@@ -35,6 +35,7 @@ import type {
   LabTest,
   PatientRecord,
   PatientSummary,
+  Monitoring,
   ReviewState,
   Role,
   TokenResponse,
@@ -209,6 +210,7 @@ export const api = {
   cases: (params: {
     flagged?: boolean;
     review?: "pending" | "done";
+    sort?: "newest" | "priority";
     days?: number;
     q?: string;
     limit?: number;
@@ -238,6 +240,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ status, reason }),
     }),
+  monitoring: (days: number | null = null) =>
+    request<Monitoring>(`/api/admin/monitoring?${queryString({ days: days ?? undefined })}`),
   auditTrail: (action = "") =>
     request<{ items: AuditEvent[]; total: number }>(`/api/admin/audit?${queryString({ action, limit: 100 })}`),
   // Phase 2 (behind the server's phase2_registry flag; synthetic patients only).

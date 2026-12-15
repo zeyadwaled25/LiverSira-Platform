@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, ApiError, type Account, type AuditEvent, type QueueItem } from "../api";
-import { useI18n } from "../i18n";
+import {
+  api,
+  ApiError,
+  type Account,
+  type AuditEvent,
+  type Monitoring as MonitoringData,
+  type MonitoringMeasure,
+  type QueueItem,
+} from "../api";
+import { useI18n, type Key } from "../i18n";
 import { SkeletonRows } from "../components/Skeleton";
 
-type Tab = "verifications" | "accounts" | "audit";
+type Tab = "verifications" | "accounts" | "audit" | "monitoring";
 
-/** SYSTEM_ADMIN screens: verification queue, account status, audit trail. Metadata only. */
+/** SYSTEM_ADMIN screens: verification queue, account status, audit trail, model monitoring. Metadata and
+ * aggregates only. */
 export default function AdminPage() {
   const { t } = useI18n();
   const [tab, setTab] = useState<Tab>("verifications");
@@ -14,7 +23,7 @@ export default function AdminPage() {
       <h1>{t("admin.title")}</h1>
       <p className="lead">{t("admin.lead")}</p>
       <div className="row" role="tablist">
-        {(["verifications", "accounts", "audit"] as Tab[]).map((name) => (
+        {(["verifications", "accounts", "audit", "monitoring"] as Tab[]).map((name) => (
           <button
             key={name}
             role="tab"
@@ -29,6 +38,7 @@ export default function AdminPage() {
       {tab === "verifications" && <Verifications />}
       {tab === "accounts" && <Accounts />}
       {tab === "audit" && <Audit />}
+      {tab === "monitoring" && <Monitoring />}
     </div>
   );
 }
@@ -225,5 +235,174 @@ function Audit() {
         </table>
       </div>
     </section>
+  );
+}
+
+// The measures the NLP model card says to watch, and the headline ones, in the admin's words. The
+// rest keep the AI monitoring script's own names (shown under "All measures").
+const MEASURE_LABEL: Record<string, Key> = {
+  needs_review: "admin.mon.m.needs_review",
+  p1_lesion: "admin.mon.m.p1_lesion",
+  count_empty: "admin.mon.m.count_empty",
+  count_from_c3_above_0: "admin.mon.m.count_from_c3_above_0",
+  "flag presence_count_conflict": "admin.mon.m.conflict",
+  empty_input: "admin.mon.m.empty_input",
+  not_ready_field_with_value: "admin.mon.m.not_ready",
+};
+const WINDOWS = [null, 30, 7] as const;
+
+function percent(rate: number | null | undefined) {
+  return rate === null || rate === undefined ? "–" : `${(rate * 100).toFixed(1)}%`;
+}
+
+function MeasureTable({ rows }: { rows: MonitoringMeasure[] }) {
+  const { t } = useI18n();
+  return (
+    <div className="table-wrap">
+      <table className="data-table admin-table">
+        <thead>
+          <tr>
+            <th>{t("admin.mon.measure")}</th>
+            <th>{t("admin.mon.here")}</th>
+            <th>{t("admin.mon.baseline")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((m) => (
+            <tr key={m.measure} className={m.must_be_zero && m.count > 0 ? "warn" : undefined}>
+              <td>
+                {MEASURE_LABEL[m.measure] ? t(MEASURE_LABEL[m.measure]) : <bdi dir="ltr">{m.measure}</bdi>}
+                {m.must_be_zero && <span className="muted small"> · {t("admin.mon.mustBeZero")}</span>}
+              </td>
+              <td dir="ltr">
+                {percent(m.rate)} ({m.count})
+              </td>
+              <td dir="ltr">{m.baseline_count === null ? "–" : `${percent(m.baseline_rate)} (${m.baseline_count})`}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Counts({ rows }: { rows: [string, number | string][] }) {
+  return (
+    <dl className="versions mon-counts">
+      {rows.map(([k, v]) => (
+        <div key={k} className="version-row">
+          <dt>{k}</dt>
+          <dd dir="ltr">{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** How the models behave on this server, beside the AI's Validation baseline. Counts only. */
+function Monitoring() {
+  const { t, dateTime } = useI18n();
+  const [days, setDays] = useState<number | null>(null);
+  const [data, setData] = useState<MonitoringData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    setData(null);
+    api
+      .monitoring(days)
+      .then(setData)
+      .catch((e) => setError(e instanceof ApiError ? e.message : t("common.error")));
+  }, [days, t]);
+  if (error)
+    return (
+      <div className="banner flag" role="alert">
+        {error}
+      </div>
+    );
+  if (!data) return <SkeletonRows rows={3} compact />;
+  const { nlp, liver_filter: flt, cv, review_order: order } = data;
+  const watch = nlp.measures.filter((m) => m.watch || m.measure in MEASURE_LABEL);
+  const status = (name: string) =>
+    ["succeeded", "rejected_input", "failed"].includes(name) ? t(`admin.mon.s.${name}` as Key) : name;
+  return (
+    <div className="stack" style={{ maxWidth: "none" }}>
+      <p className="muted small">{t("admin.mon.lead")}</p>
+      <label className="row">
+        <span>{t("admin.mon.window")}</span>
+        <select
+          aria-label={t("admin.mon.window")}
+          value={days ?? ""}
+          onChange={(e) => setDays(e.target.value ? Number(e.target.value) : null)}
+        >
+          {WINDOWS.map((w) => (
+            <option key={w ?? "all"} value={w ?? ""}>
+              {w ? t("admin.mon.days", { n: w }) : t("admin.mon.all")}
+            </option>
+          ))}
+        </select>
+        <span className="muted small">{dateTime(data.generated_at)}</span>
+      </label>
+      {nlp.reports + nlp.failed + cv.images === 0 && <p className="muted">{t("admin.mon.empty")}</p>}
+
+      <section className="card about-card" aria-label={t("admin.mon.reader")}>
+        <h2>{t("admin.mon.reader")}</h2>
+        <p className="muted">{t("admin.mon.reports", { n: nlp.reports, f: nlp.failed })}</p>
+        {nlp.baseline ? (
+          <p className="muted small">{t("admin.mon.baselineNote")}</p>
+        ) : (
+          <div className="banner flag">{t("admin.mon.noBaseline")}</div>
+        )}
+        {Object.keys(nlp.versions).length > 1 && (
+          <div className="banner flag" role="alert">
+            {t("admin.mon.manyVersions")}
+          </div>
+        )}
+        <h3>{t("admin.mon.watch")}</h3>
+        <MeasureTable rows={watch} />
+        <details>
+          <summary>{t("admin.mon.allMeasures")}</summary>
+          <MeasureTable rows={nlp.measures} />
+        </details>
+        <h3>{t("admin.mon.versions")}</h3>
+        <Counts rows={Object.entries({ ...nlp.model_versions, ...nlp.versions })} />
+      </section>
+
+      <section className="card about-card" aria-label={t("admin.mon.filter")}>
+        <h2>{t("admin.mon.filter")}</h2>
+        <p className="muted small">{t("admin.mon.filterLead")}</p>
+        <Counts
+          rows={[
+            [t("admin.mon.f.measured"), flt.measured],
+            [t("admin.mon.f.empty"), flt.empty_output],
+            [t("admin.mon.f.dropped"), flt.dropped_any],
+            [t("admin.mon.f.lesion"), flt.dropped_lesion_sentence],
+            [t("admin.mon.f.under"), flt.kept_share_under_half],
+            [t("admin.mon.f.median"), percent(flt.kept_share_median)],
+          ]}
+        />
+        {flt.not_measured > 0 && <p className="muted small">{t("admin.mon.f.notMeasured", { n: flt.not_measured })}</p>}
+      </section>
+
+      <div className="about-grid">
+        <section className="card" aria-label={t("admin.mon.image")}>
+          <h2>{t("admin.mon.image")}</h2>
+          <Counts
+            rows={[
+              [t("admin.mon.images"), cv.images],
+              ...Object.entries(cv.statuses).map(([k, v]): [string, number] => [status(k), v]),
+              ...Object.entries(cv.decisions).map(([k, v]): [string, number] => [k, v]),
+            ]}
+          />
+        </section>
+        <section className="card" aria-label={t("admin.mon.review")}>
+          <h2>{t("admin.mon.review")}</h2>
+          <Counts
+            rows={(["critical", "review", "c3_count", "none"] as const).map((k): [string, number] => [
+              t(`admin.mon.r.${k}`),
+              order[k],
+            ])}
+          />
+        </section>
+      </div>
+    </div>
   );
 }

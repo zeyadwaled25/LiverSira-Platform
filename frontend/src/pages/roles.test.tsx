@@ -28,7 +28,12 @@ afterEach(() => {
   tokenStore.clear();
 });
 
-async function renderAs(user: User, path = "/", profile?: Partial<DoctorProfile>) {
+async function renderAs(
+  user: User,
+  path = "/",
+  profile?: Partial<DoctorProfile>,
+  dashboard?: Partial<Awaited<ReturnType<typeof api.dashboard>>>,
+) {
   tokenStore.set("token");
   vi.spyOn(api, "me").mockResolvedValue(user);
   vi.spyOn(api, "dashboard").mockResolvedValue({
@@ -41,6 +46,7 @@ async function renderAs(user: User, path = "/", profile?: Partial<DoctorProfile>
     requests_waiting: 0,
     verification_status: user.verification_status ?? "NOT_SUBMITTED",
     recent: [],
+    ...dashboard,
   });
   vi.spyOn(api, "models").mockResolvedValue([]);
   vi.spyOn(api, "verificationQueue").mockResolvedValue({ items: [], total: 0 });
@@ -77,6 +83,62 @@ test("a system administrator gets the admin screens and no case screens", async 
   expect(screen.getByRole("heading", { name: "Administration" })).toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "New case" })).not.toBeInTheDocument();
   expect(screen.getByText("No doctor is waiting for review.")).toBeInTheDocument();
+});
+
+test("the administrator's model monitoring shows counts beside the Validation baseline, and no report", async () => {
+  const measure = (measure: string, count: number, base: number, watch = false) => ({
+    measure,
+    count,
+    rate: count / 4,
+    baseline_count: base,
+    baseline_rate: base / 1389,
+    watch,
+    must_be_zero: measure === "not_ready_field_with_value",
+  });
+  const monitoring = vi.spyOn(api, "monitoring").mockResolvedValue({
+    generated_at: "2026-12-15T10:00:00Z",
+    days: null,
+    nlp: {
+      reports: 4,
+      failed: 0,
+      measures: [
+        measure("needs_review", 2, 20),
+        measure("count_from_c3_above_0", 1, 0, true),
+        measure("flag presence_count_conflict", 1, 0, true),
+        measure("count source C3", 2, 740),
+      ],
+      versions: { "pipeline 1.2.0, schema 1.1, P1 333d4e2aed0c, clinicalbert seed 42, weights 8145de7fcecf": 4 },
+      model_versions: { "release 1.0.0 · pipeline 1.2.0 · parser 1.2.0": 4 },
+      baseline: { reports: 1389, source: "results/nlp/phase10/monitor_validation.json", note: "", versions: {} },
+    },
+    liver_filter: {
+      reports: 4,
+      measured: 4,
+      not_measured: 0,
+      empty_output: 0,
+      dropped_any: 2,
+      dropped_lesion_sentence: 1,
+      kept_share_median: 0.8,
+      kept_share_under_half: 1,
+    },
+    cv: { images: 5, statuses: { succeeded: 5 }, decisions: { HCC: 5 }, versions: {} },
+    review_order: { critical: 1, review: 1, c3_count: 1, none: 2 },
+  });
+  await renderAs({ ...base, role: "SYSTEM_ADMIN" });
+  await act(async () => fireEvent.click(screen.getByRole("tab", { name: "Model monitoring" })));
+  expect(monitoring).toHaveBeenCalledWith(null);
+  const reader = await screen.findByRole("region", { name: "Report reader" });
+  const row = screen.getAllByText("Count above 0 estimated by C3")[0].closest("tr")!;
+  expect(row).toHaveTextContent("25.0% (1)");
+  expect(row).toHaveTextContent("0.0% (0)");
+  expect(reader).toHaveTextContent("4 reports read · 0 could not be read");
+  const filter = screen.getByRole("region", { name: "Liver-text filter" });
+  expect(filter).toHaveTextContent("A dropped sentence names a lesion and no other organ (possible loss)1");
+  expect(screen.getByRole("region", { name: "Review order" })).toHaveTextContent("Count estimated by C3, no flag1");
+  await act(async () =>
+    fireEvent.change(screen.getByRole("combobox", { name: "Period" }), { target: { value: "7" } }),
+  );
+  expect(monitoring).toHaveBeenLastCalledWith(7);
 });
 
 test("a doctor sees the verification screen, and asking for review needs the details first", async () => {
@@ -347,6 +409,38 @@ test("the dashboard's review count opens History on the same cases, with the sam
   );
   const done = (await screen.findByText("done.png")).closest("a")!;
   expect(done).toHaveTextContent("Reviewed");
+});
+
+test("the dashboard lists critical flags first, then review flags, then counts the model estimated", async () => {
+  const row = {
+    created_at: "2026-12-10T10:00:00Z",
+    image_status: "ok" as const,
+    image_label: "malignant",
+    report_status: "ok" as const,
+    same_exam: false,
+    flag_fields: [],
+    review_state: "NOT_STARTED",
+  };
+  await renderAs({ ...base, role: "DOCTOR", verification_status: "APPROVED" }, "/", undefined, {
+    cases_flagged: 3,
+    cases_critical: 1,
+    review_first: [
+      { ...row, id: 4, image_name: "critical.png", flag_count: 1, review_priority: 1 },
+      { ...row, id: 3, image_name: "review.png", flag_count: 1, review_priority: 2 },
+      { ...row, id: 2, image_name: "estimated.png", flag_count: 0, review_priority: 3 },
+    ],
+  });
+  const section = await screen.findByRole("region", { name: "Review first" });
+  const names = Array.from(section.querySelectorAll("strong")).map((el) => el.textContent);
+  expect(names).toEqual(["critical.png", "review.png", "estimated.png"]);
+  expect(screen.getByText("critical.png").closest("a")).toHaveTextContent("Critical flag");
+  expect(screen.getByText("estimated.png").closest("a")).toHaveTextContent("Count estimated by the model");
+  expect(screen.getByText("estimated.png").closest("a")).not.toHaveTextContent("No review flags");
+  expect(screen.getByText(/1 case\(s\) have a critical flag/)).toBeInTheDocument();
+
+  const cases = vi.spyOn(api, "cases").mockResolvedValue({ items: [], total: 0, limit: 10, offset: 0 });
+  await act(async () => fireEvent.click(screen.getByText("To check first").closest("a")!));
+  expect(cases).toHaveBeenLastCalledWith(expect.objectContaining({ flagged: true, sort: "priority" }));
 });
 
 test("a linked patient's case filed by another doctor opens read only", async () => {

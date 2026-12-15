@@ -116,6 +116,9 @@ class Case(Base):
                                                    nullable=True, index=True)
     care_link_id: Mapped[int | None] = mapped_column(ForeignKey("care_links.id", ondelete="SET NULL"),
                                                      nullable=True)
+    # Migration 0010: the review order (``cases.review_priority``): 1 critical flag, 2 review flag,
+    # 3 a count above 0 from C3 with no flag; null when nothing needs checking first.
+    review_priority: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
 
     user: Mapped[User] = relationship(back_populates="cases")
 

@@ -44,8 +44,11 @@ export function CaseRow({ c, showExpiry = false }: { c: CaseSummary; showExpiry?
         {other && <Pill text={t("case.readOnly")} />}
         {review === "done" && <Pill text={t("dash.reviewed")} tone="ok" />}
         {review === "pending" && !other && <Pill text={t("dash.toReview")} />}
+        {c.review_priority === 1 && <Pill tone="flag" text={t("history.critical")} />}
         {c.flag_count > 0 ? (
           <Pill tone="flag" text={c.flag_count === 1 ? t("history.oneFlag") : t("history.flags", { n: c.flag_count })} />
+        ) : c.review_priority === 3 ? (
+          <Pill tone="flag" text={t("history.c3Count")} />
         ) : (
           <Pill text={t("history.noFlags")} />
         )}

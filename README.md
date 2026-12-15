@@ -25,8 +25,10 @@ open decisions: [IMPLEMENTATION_STATUS.md](docs/architecture/IMPLEMENTATION_STAT
 | `ml/` | [LiverSira-AI](https://github.com/zeyadwaled25/LiverSira-AI) as a git submodule, pinned to a commit: the frozen models and their code |
 
 The models are not copied here. The API loads them from `ml/`, so the platform always runs
-the exact frozen version the submodule points to. To move to a newer model release:
-`git -C ml fetch && git -C ml checkout <commit>`, then commit the new pointer.
+the exact frozen version the submodule points to. It points to the tag `nlp-v1.0.0` (NLP release 1.0.0,
+[model card](ml/docs/nlp/model_card.md)). The API refuses to serve the report model if a file of that
+release differs from its manifest (`ml/results/nlp/release/nlp_1.0.0.json`). To move to a newer model
+release: `git -C ml fetch --tags && git -C ml checkout <tag>`, then commit the new pointer.
 
 ## Quick start
 

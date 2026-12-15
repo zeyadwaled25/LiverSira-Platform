@@ -1637,6 +1637,7 @@ a.stat:hover {
   gap: 1rem;
   align-items: start;
 }
+.dash-main,
 .dash-side {
   display: flex;
   flex-direction: column;
@@ -2376,4 +2377,13 @@ ul.plain {
 .lab-table th[scope="col"] {
   text-transform: none;
   letter-spacing: 0;
+}
+
+/* Admin model monitoring: a measure that must stay 0 and is not. */
+.data-table tr.warn td {
+  background: var(--flag-bg);
+  color: var(--flag-text);
+}
+.versions.mon-counts {
+  grid-template-columns: minmax(0, 22rem) 1fr;
 }

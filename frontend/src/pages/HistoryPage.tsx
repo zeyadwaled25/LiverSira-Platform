@@ -19,9 +19,12 @@ const FILTER_LABEL: Record<Filter, Key> = {
   week: "history.week",
 };
 
+// "To check first" and "To review" list the cases in the review order: critical flags, then review
+// flags, then counts the model estimated with no flag (newest first within each).
 function query(filter: Filter) {
-  if (filter === "flagged" || filter === "clear") return { flagged: filter === "flagged" };
-  if (filter === "review") return { review: "pending" as const };
+  if (filter === "flagged") return { flagged: true, sort: "priority" as const };
+  if (filter === "clear") return { flagged: false };
+  if (filter === "review") return { review: "pending" as const, sort: "priority" as const };
   if (filter === "reviewed") return { review: "done" as const };
   if (filter === "week") return { days: 7 };
   return {};

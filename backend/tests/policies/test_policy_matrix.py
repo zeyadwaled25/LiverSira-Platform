@@ -15,7 +15,8 @@ from liversira_api.policies import (
     SYSTEM_ADMIN,
     Actor,
 )
-from liversira_api.policies.admin import can_decide_verification, can_manage_accounts, can_view_audit
+from liversira_api.policies.admin import (can_decide_verification, can_manage_accounts, can_view_audit,
+                                          can_view_monitoring)
 from liversira_api.policies.cases import can_create_research_case, can_delete_case, can_read_case
 
 OWNER = 1
@@ -42,6 +43,8 @@ MATRIX = [
     (actor(DOCTOR, status=SUSPENDED), lambda a: can_create_research_case(a), False),
     (actor(DOCTOR, status=SUSPENDED), lambda a: can_read_case(a, own_case), False),
     (actor(DOCTOR), lambda a: can_view_audit(a), False),
+    (actor(DOCTOR, verification=APPROVED), lambda a: can_view_monitoring(a), False),
+    (actor(PATIENT), lambda a: can_view_monitoring(a), False),
     (actor(DOCTOR), lambda a: can_manage_accounts(a, 9), False),
     (actor(COORDINATOR), lambda a: can_create_research_case(a), False),
     (actor(COORDINATOR), lambda a: can_read_case(a, own_case), False),
@@ -50,6 +53,7 @@ MATRIX = [
     (actor(SYSTEM_ADMIN), lambda a: can_create_research_case(a), False),
     (actor(SYSTEM_ADMIN), lambda a: can_read_case(a, own_case), False),
     (actor(SYSTEM_ADMIN), lambda a: can_view_audit(a), True),
+    (actor(SYSTEM_ADMIN), lambda a: can_view_monitoring(a), True),
     (actor(SYSTEM_ADMIN), lambda a: can_manage_accounts(a, 9), True),
     (actor(SYSTEM_ADMIN), lambda a: can_manage_accounts(a, OWNER), False),  # not themselves
     (actor(SYSTEM_ADMIN), lambda a: can_decide_verification(a, 9), True),

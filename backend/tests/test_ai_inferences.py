@@ -91,6 +91,42 @@ def test_nlp_metadata_records_the_liver_text_filter_the_platform_runs():
     assert flt["version"] == LIVER_TEXT_VERSION and flt["applied_by"] == "platform" and flt["module_sha256"]
 
 
+def test_nlp_metadata_names_release_1_0_0_and_its_model_card():
+    from liversira_ai.nlp.release import RELEASE, RELEASE_MANIFEST
+
+    meta = registry.nlp_metadata(ML_ROOT)
+    assert RELEASE == "1.0.0" and meta["release"] == RELEASE
+    assert meta["model_version"].startswith(f"release {RELEASE} · ") and meta["label"].startswith("NLP release 1.0.0")
+    assert meta["artifact_checksums"][RELEASE_MANIFEST] == registry.sha256_file(ML_ROOT / RELEASE_MANIFEST)
+    assert registry.MODEL_CARDS["nlp"] == "ml/docs/nlp/model_card.md"
+    assert (ML_ROOT.parent / registry.MODEL_CARDS["nlp"]).is_file()
+    assert (ML_ROOT.parent / registry.MODEL_CARDS["cv"]).is_file()
+    # The words the case screen shows say the same release (they are stored with each case).
+    from liversira_api.cases import REPORT_MODEL_DETAILS
+
+    assert f"NLP release {RELEASE}" in REPORT_MODEL_DETAILS and f"release {RELEASE}" in adapter.REPORT_MODEL["name"]
+
+
+def test_the_release_code_files_match_the_release_manifest():
+    """The release freeze check on the checked-out submodule, without the gitignored model files."""
+    from liversira_ai.nlp.release import RELEASE_FILES, check_release
+
+    code_problems = [p for p in check_release(ML_ROOT) if p.split(":")[0] in RELEASE_FILES]
+    assert code_problems == []
+
+
+def test_the_report_model_refuses_a_release_file_that_changed(tmp_path, monkeypatch):
+    from liversira_ai.nlp import pipeline, release
+
+    monkeypatch.setattr(pipeline.Pipeline, "load", classmethod(lambda cls, root=None, device=None: object()))
+    (tmp_path / "src" / "liversira_ai").mkdir(parents=True)
+    monkeypatch.setattr(release, "check_release", lambda root: ["src/liversira_ai/nlp/api.py: changed"])
+    with pytest.raises(adapter.ReleaseMismatch, match="not NLP release 1.0.0"):
+        adapter._load_nlp(tmp_path, None)
+    monkeypatch.setattr(release, "check_release", lambda root: [])
+    assert adapter._load_nlp(tmp_path, None) is not None
+
+
 def test_model_info_has_versions_and_no_internal_error_text():
     service = adapter.ModelService(Path("/nonexistent/ml"))
     with pytest.raises(adapter.ModelUnavailable):
@@ -99,6 +135,7 @@ def test_model_info_has_versions_and_no_internal_error_text():
     assert cv["available"] is False and "nonexistent" not in (cv["detail"] or "")
     real = adapter.ModelService(ML_ROOT).info()
     assert all(m["version"] and m["validation_status"] == "RESEARCH_ONLY" for m in real)
+    assert next(m for m in real if m["kind"] == "nlp")["release"] == "1.0.0"
 
 
 def test_models_endpoint_does_not_leak_load_errors():

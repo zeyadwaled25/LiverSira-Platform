@@ -38,9 +38,14 @@ export function CaseRow({ c, showExpiry = false }: { c: CaseSummary; showExpiry?
         {other && <span className="tag">{t("case.readOnly")}</span>}
         {review === "done" && <span className="tag ok">{t("dash.reviewed")}</span>}
         {review === "pending" && !other && <span className="tag">{t("dash.toReview")}</span>}
+        {c.review_priority === 1 && <span className="tag flag">{t("history.critical")}</span>}
         {c.flag_count > 0 ? (
           <span className="tag flag">
             <FlagIcon size={14} /> {c.flag_count === 1 ? t("history.oneFlag") : t("history.flags", { n: c.flag_count })}
+          </span>
+        ) : c.review_priority === 3 ? (
+          <span className="tag flag">
+            <FlagIcon size={14} /> {t("history.c3Count")}
           </span>
         ) : (
           <span className="tag">{t("history.noFlags")}</span>

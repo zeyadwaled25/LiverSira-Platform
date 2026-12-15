@@ -69,7 +69,7 @@ routes need `Authorization: Bearer <token>`, and each user sees only their own c
 | GET | `/api/auth/google/start` | Opened in a browser: `return_to` (a path on this server, a CORS origin, or `liversira://…`), `challenge` (base64url SHA-256 of the app's verifier), `role` (`DOCTOR`/`PATIENT`), `remember`. Goes to Google, then back to `return_to` with `ticket` (or `error`: `cancelled`, `wrong_role` + `role`, `suspended`, `email_unverified`, `signup_closed`, `patients_off`, `admin_password`, `google_off`, `expired`). After `#` for a web page, as a query for an app link |
 | POST | `/api/auth/google/exchange` | `{ticket, verifier}` → token. The ticket lasts 2 minutes, works once, and only with the verifier that started the sign-in. A Google account signs in to the account it is linked to, else to the account with its (Google-verified) e-mail, which it then links; else a new account of `role` is made (no password). Administrators keep to their password |
 | POST | `/api/auth/password` | `{current_password?, new_password, remember?}` → a new token. Changes the password (the current one is required when the account has one) or sets the first one of a Google account. Every other session ends |
-| GET | `/api/dashboard` | DOCTOR: counts (cases, this week, flagged, waiting for review, linked patients, unanswered requests), the verification status and the 6 newest cases |
+| GET | `/api/dashboard` | DOCTOR: counts (cases, this week, to check first (`cases_flagged`), not-reviewed cases with a critical flag (`cases_critical`), waiting for review, linked patients, unanswered requests), the verification status, the 6 newest cases, and `review_first`: up to 5 not-reviewed cases in the review order (below) |
 | POST | `/api/auth/token` | The same sign-in as a form, for `/docs` |
 | GET | `/api/auth/me` | The signed-in user with `role`, `account_status`, `verification_status`, `capabilities` and the server's `features` |
 | POST | `/api/auth/logout` | Sign out everywhere: every token of the account stops working |
@@ -100,13 +100,14 @@ routes need `Authorization: Bearer <token>`, and each user sees only their own c
 | POST | `/api/cases/{id}/patient-report/publish` | Phase 2: release the newest revision. 409 with `blockers` without a review acknowledging every flag, or without a usable image result and no MANUAL_REVIEW decision |
 | GET | `/api/me/examinations` · `/api/me/examinations/{id}` | Phase 2, PATIENT: their examinations with a neutral status, and the published report only (an allowlist: never AI output) |
 | GET | `/api/admin/audit` | SYSTEM_ADMIN: the audit trail, newest first: `action`, `actor_user_id`, `target_type`, `target_id` |
+| GET | `/api/admin/monitoring` | SYSTEM_ADMIN: model monitoring, aggregates only (no report text, image, case, patient or user id): the report pipeline's measures beside the Validation baseline (`ml/results/nlp/phase10/monitor_validation.json`), the liver-text filter's drops, the image model's runs and the review order. `days` limits it to the last N days. See [Model monitoring](#model-monitoring) |
 | GET | `/api/auth/me/export` | A zip of the user's own data: account, cases (review content, report, inference records, image) and legacy predictions |
 | DELETE | `/api/auth/me` | `{password}` → 204. Deletes the account with all its cases, images, reports, records and predictions. 401 on a wrong password |
-| GET | `/api/models` | The two models, whether each is loaded or unavailable, and their versions (`version`, `version_label`, `validation_status`), read from the AI package's frozen files. The reason a model is unavailable is only in the server log |
+| GET | `/api/models` | The two models, whether each is loaded or unavailable, and their versions (`version`, `version_label`, `release` for the report model, `validation_status`), read from the AI package's frozen files. The reason a model is unavailable is only in the server log |
 | POST | `/api/cases` | Multipart `image` (JPG or PNG), `liver_confirmed` (must be `true`: no model checks the organ, 422 otherwise), `deidentified_confirmed` (must be `true`: the data is synthetic or de-identified, recorded as `data_attestation`), optional `report_text`, `same_exam` (bool). Runs both models, builds the Case review content and saves the case with its image and one immutable inference record per model run (`inferences`). 413 too large, 415 not a JPG/PNG, 503 image model missing. A missing report model does not fail the case: its `report.status` is `unavailable` |
 | GET | `/api/cases/{id}/inferences` | The case's inference records with their provenance: artifact checksums, calibration and preprocessing versions, the pipeline's own `versions`, the liver-text filter the Platform ran (`upstream_preprocessing`), the input's SHA-256 and checks, the runtime (torch, device), the AI commit and the request's correlation ID |
 | POST | `/api/cases/validate` | Multipart `image`. Checks the image before analysis and stores nothing (see *Image checks*) |
-| GET | `/api/cases` | The user's cases, newest first: `flagged` (true/false), `review` (`pending`: waiting for review, as the dashboard counts it; `done`: reviewed), `days` (the last N days), `patient_id` (a linked patient's whole history, including cases other linked doctors filed, when the consent is v2 or later), `q` (image file name), `limit`, `offset` |
+| GET | `/api/cases` | The user's cases, newest first, or with `sort=priority` in the review order (below): `flagged` (true: a review flag, or a count above 0 from C3 with no flag; false: neither), `review` (`pending`: waiting for review, as the dashboard counts it; `done`: reviewed), `days` (the last N days), `patient_id` (a linked patient's whole history, including cases other linked doctors filed, when the consent is v2 or later), `q` (image file name), `limit`, `offset`. Each case has `review_priority` |
 | GET | `/api/cases/{id}` | One case, as `POST` returned it, with `doctor_user_id` and `doctor_name` (who filed it). A linked patient's case filed by another doctor is readable (audited as `case.view_shared`) when the patient's consent is v2 or later; only the filing doctor reviews, changes or deletes it |
 | GET | `/api/cases/{id}/image` | The case's stored image: re-encoded without metadata (EXIF, text chunks), orientation applied. Cases saved before migration 0003: as uploaded |
 | DELETE | `/api/cases/{id}` | Delete the case with its image and report |
@@ -177,6 +178,19 @@ and consent are open. `patient_reports` hold the status and the published revisi
 are append-only (decision D-09). Patients read `/api/me/examinations`, built from an allowlist
 (`PatientExamination`): a test checks that no AI field name or result ever appears in a patient answer.
 
+### The review order
+
+Each case gets a `review_priority` when it is saved (migration 0010 fills it for older cases), the same
+order as the AI's review queue (LiverSira-AI `scripts/nlp/monitor.py --queue`, Amendment 10 section 6):
+
+1. a **critical** pipeline flag (`presence_count_conflict`, `empty_liver_text`, ...);
+2. a **review** flag: a pipeline flag of severity review, or the Platform's image-report cross-check;
+3. a count **above 0 that C3 gave with no flag**: C3 estimated it (no sentence states the number), and
+   no flag would bring it to a doctor otherwise.
+
+`null`: nothing to check first. Info flags never raise a case. `flagged=true` means priority 1-3 (before
+this, only cases with a flag counted, so a C3 count never reached a doctor).
+
 ## The patient's whole record (Phase 2)
 
 What a doctor of the care team sees and records about a linked patient, beyond the examinations.
@@ -213,6 +227,26 @@ report pipeline. `provenance_completeness` is `complete`, `partial` (a field was
 `legacy_partial` for cases saved before migration 0002, which are backfilled from their stored
 content with null checksums (never invented). `model_versions` lists every version served, all
 `RESEARCH_ONLY`.
+
+## Model monitoring
+
+`GET /api/admin/monitoring` (the admin's **Model monitoring** tab) counts what the models gave on this
+server. It reads the stored inference records and never returns one.
+
+- **Report reader:** the measures of LiverSira-AI's `scripts/nlp/monitor.py` (same names, same
+  counting; a test checks them against the script on its 20 fixed records), each beside its rate on
+  Validation (1,389 CT reports, `monitor_validation.json`). The ones to watch first, from the NLP model
+  card: `flag presence_count_conflict`, `count_from_c3_above_0`, `empty_input`, and
+  `not_ready_field_with_value` (must stay 0). More than one version line is a warning.
+- **Liver-text filter:** the Platform runs the frozen filter on the full report before the pipeline.
+  Since this change each NLP record stores what it kept, as numbers only
+  (`upstream_preprocessing.liver_text_filter.run`: characters in and kept, sentences dropped, whether
+  no liver text was left). `dropped_lesion_sentences` counts dropped sentences that name a lesion
+  (parser v1.2's lesion words) and no organ other than the liver (the filter's own `organs_in`): the
+  known losses of Amendment 10, section 4.1 look like that. It is a signal, not a verdict. Records saved
+  before have no counts (`not_measured`).
+- **Image model:** runs by status (classified, refused, failed) and decision.
+- **Review order:** cases by `review_priority`.
 
 ## What is explained, and what is not
 

@@ -54,7 +54,7 @@
       "state": "inferred",
       "value": "Yes"
     },
-    "model_details": "Report reader · pipeline 1.2 · parser v1.2",
+    "model_details": "Report reader · NLP release 1.0.0 · pipeline 1.2 · parser v1.2",
     "pipeline_flags": [
       {
         "code": "unquantified_count_from_c3",
@@ -112,7 +112,7 @@
       },
       "liver_described": true,
       "liver_text": "FINDINGS: Liver is normal in size with homogeneous echotexture. Multiple well-defined hyperechoic lesions are seen in the right lobe, the largest measuring 1.6 cm in segment VII. IMPRESSION: Multiple hyperechoic focal liver lesions.",
-      "model": "NLP pipeline 1.2 (P1 presence + hybrid H count)",
+      "model": "NLP release 1.0.0: pipeline 1.2 (P1 presence + hybrid H count)",
       "needs_review": true,
       "presence_score": 0.9,
       "review_flags": [
