@@ -8,7 +8,9 @@ exactly which artifacts would run, even before the models are loaded.
   ``config.yaml`` names the preprocessing.
 - Report pipeline: ``results/nlp/phase8/candidates_freeze.json`` holds the SHA-256 of every file the
   routed pipeline runs (``liversira_ai.nlp.pipeline.FROZEN_FILES``); ``Pipeline.load`` refuses to run
-  if one differs.
+  if one differs. NLP release 1.0.0 (``liversira_ai.nlp.release``) adds a manifest,
+  ``results/nlp/release/nlp_1.0.0.json``, of the code around them; the adapter refuses to serve the
+  pipeline if ``check_release`` finds a file that differs from it.
 """
 
 import hashlib
@@ -30,7 +32,7 @@ AI_COMMIT_FILE = "AI_COMMIT"  # written into the deploy bundle's ml/ by make_spa
 # Validation and release status of every model this Platform serves (baseline §2.2 ModelVersion).
 VALIDATION_STATUS = "RESEARCH_ONLY"
 RELEASE_STATUS = "NOT_RELEASED_FOR_CLINICAL_USE"
-MODEL_CARDS = {"cv": "ml/docs/cv/model_card.md", "nlp": "ml/docs/nlp/phase9_pipeline.md"}
+MODEL_CARDS = {"cv": "ml/docs/cv/model_card.md", "nlp": "ml/docs/nlp/model_card.md"}
 
 
 def sha256_file(path: Path) -> str:
@@ -106,19 +108,24 @@ def cv_metadata(ml_root: Path) -> dict[str, Any]:
 
 @lru_cache(maxsize=8)
 def nlp_metadata(ml_root: Path) -> dict[str, Any]:
-    """Provenance of the report pipeline, from the Phase 8 freeze and the package's version constants."""
+    """Provenance of the report pipeline, from the Phase 8 freeze, the release manifest and the
+    package's version constants."""
     from liversira_ai.nlp import pipeline
     from liversira_ai.nlp.liver_text import LIVER_TEXT_VERSION
     from liversira_ai.nlp.parser_v1_2 import PARSER_VERSION
+    from liversira_ai.nlp.release import RELEASE, RELEASE_MANIFEST
 
     frozen = json.loads((ml_root / NLP_FREEZE).read_text(encoding="utf-8"))["sha256"]
     checksums = {name: frozen.get(name) for name in pipeline.FROZEN_FILES}
     checksums[NLP_FREEZE.as_posix()] = sha256_file(ml_root / NLP_FREEZE)
+    checksums[RELEASE_MANIFEST] = sha256_file(ml_root / RELEASE_MANIFEST)
     liver_text_file = "src/liversira_ai/nlp/liver_text.py"
     return {
         "model_name": "NLP pipeline (P1 presence + hybrid H count)",
-        "model_version": f"pipeline {pipeline.PIPELINE_VERSION} · parser {PARSER_VERSION}",
+        "model_version": f"release {RELEASE} · pipeline {pipeline.PIPELINE_VERSION} · parser {PARSER_VERSION}",
         "artifact_checksums": checksums,
+        "release": RELEASE,
+        "release_manifest": RELEASE_MANIFEST,
         "pipeline_version": pipeline.PIPELINE_VERSION,
         "parser_version": PARSER_VERSION,
         # Pipeline 1.2 does not run the liver-text filter itself ("not run (liver-only input)" in its
@@ -127,7 +134,7 @@ def nlp_metadata(ml_root: Path) -> dict[str, Any]:
             "applied_by": "platform", "function": "liversira_ai.nlp.liver_text.extract_liver_text",
             "version": LIVER_TEXT_VERSION, "module_sha256": frozen.get(liver_text_file)}},
         "ai_repo_commit": ai_repo_commit(ml_root),
-        "label": f"pipeline {pipeline.PIPELINE_VERSION} · parser v{PARSER_VERSION}",
+        "label": f"NLP release {RELEASE} · pipeline {pipeline.PIPELINE_VERSION} · parser v{PARSER_VERSION}",
     }
 
 

@@ -41,7 +41,7 @@
       "state": "unclear",
       "value": "Unclear in the report"
     },
-    "model_details": "Report reader · pipeline 1.2 · parser v1.2",
+    "model_details": "Report reader · NLP release 1.0.0 · pipeline 1.2 · parser v1.2",
     "pipeline_flags": [],
     "result": {
       "caveats": [
@@ -87,7 +87,7 @@
       },
       "liver_described": true,
       "liver_text": "FINDINGS: The liver may contain a possible small lesion, cannot exclude.",
-      "model": "NLP pipeline 1.2 (P1 presence + hybrid H count)",
+      "model": "NLP release 1.0.0: pipeline 1.2 (P1 presence + hybrid H count)",
       "needs_review": false,
       "presence_score": 0.9,
       "review_flags": [],

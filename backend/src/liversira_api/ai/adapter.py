@@ -30,7 +30,7 @@ IMAGE_MODEL = {
     "input": "PNG, JPEG or BMP image",
 }
 REPORT_MODEL = {
-    "name": "NLP pipeline 1.2 (P1 presence + hybrid H count)",
+    "name": "NLP release 1.0.0: pipeline 1.2 (P1 presence + hybrid H count)",
     "task": "Liver lesion presence and count from radiology report text",
     "input": "Plain report text; the liver sentences are kept first",
 }
@@ -91,11 +91,22 @@ def _load_cv(ml_root: Path, device: str | None = None):
     return Predictor.load(ml_root / registry.CV_MODEL_DIR, device=torch.device(device) if device else None)
 
 
+class ReleaseMismatch(RuntimeError):
+    """A file of the NLP release differs from the release manifest (``liversira_ai.nlp.release``)."""
+
+
 def _load_nlp(ml_root: Path, device: str | None):
     _check_root(ml_root)
     from liversira_ai.nlp.pipeline import Pipeline
+    from liversira_ai.nlp.release import RELEASE, check_release
 
-    return Pipeline.load(root=ml_root, device=device)
+    pipeline = Pipeline.load(root=ml_root, device=device)  # refuses files that differ from the Phase 8 freeze
+    # The release freeze check: the pipeline code, the record schema and the routing files must be the
+    # ones release 1.0.0 froze. Fail closed, like the Phase 8 check.
+    problems = check_release(ml_root)
+    if problems:
+        raise ReleaseMismatch(f"not NLP release {RELEASE} as frozen: " + "; ".join(problems))
+    return pipeline
 
 
 def image_response(raw: dict[str, Any]) -> dict[str, Any]:
@@ -210,7 +221,7 @@ class ModelService:
             out.append({**meta, "kind": kind, "loaded": lazy.value is not None, "available": lazy.error is None,
                         "detail": UNAVAILABLE_DETAIL if lazy.error else None,
                         "version": versions.get("model_version"), "version_label": versions.get("label"),
-                        "validation_status": registry.VALIDATION_STATUS})
+                        "release": versions.get("release"), "validation_status": registry.VALIDATION_STATUS})
         return out
 
 

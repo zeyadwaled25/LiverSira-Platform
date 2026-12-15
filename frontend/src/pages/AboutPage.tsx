@@ -81,7 +81,7 @@ const CONTENT: Record<
     versions: "Versions",
     versionRows: [
       ["Image model", "CV C2 · ensemble of 3 seeds · v1 preprocessing (224 square) · image threshold 0.362"],
-      ["Report reader", "pipeline 1.2.0 · parser v1.2.0"],
+      ["Report reader", "NLP release 1.0.0 · pipeline 1.2.0 · parser v1.2.0"],
       ["Data", "SMC-LUD, 5,385 B-mode images · non-commercial research use"],
     ],
   },
@@ -134,7 +134,7 @@ const CONTENT: Record<
     versions: "الإصدارات",
     versionRows: [
       ["نموذج الصورة", "CV C2 · ensemble of 3 seeds · v1 preprocessing (224 square) · image threshold 0.362"],
-      ["قارئ التقارير", "pipeline 1.2.0 · parser v1.2.0"],
+      ["قارئ التقارير", "NLP release 1.0.0 · pipeline 1.2.0 · parser v1.2.0"],
       ["البيانات", "SMC-LUD, 5,385 B-mode images · non-commercial research use"],
     ],
   },

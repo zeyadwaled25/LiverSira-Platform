@@ -240,6 +240,7 @@ export interface ModelInfo {
   kind?: "cv" | "nlp" | null;
   version?: string | null;
   version_label?: string | null;
+  release?: string | null;
   validation_status?: string | null;
 }
 

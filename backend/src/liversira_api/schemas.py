@@ -170,6 +170,7 @@ class ModelInfo(BaseModel):
     kind: str | None = Field(default=None, description="cv or nlp")
     version: str | None = Field(default=None, description="The model version, from the AI package's frozen files")
     version_label: str | None = None
+    release: str | None = Field(default=None, description="The NLP release (1.0.0), for the report model")
     validation_status: str | None = Field(default=None, description="RESEARCH_ONLY for every model today")
 
 

@@ -15,7 +15,7 @@ never asks the doctor to act.
 from typing import Any
 
 IMAGE_MODEL_DETAILS = "CV C2 · ensemble of 3 seeds · v1 preprocessing"
-REPORT_MODEL_DETAILS = "Report reader · pipeline 1.2 · parser v1.2"
+REPORT_MODEL_DETAILS = "Report reader · NLP release 1.0.0 · pipeline 1.2 · parser v1.2"
 
 IMAGE_LABELS = {"HCC": "HCC-like", "Hemangioma": "hemangioma-like"}
 LESION_ASSUMED = "This model assumes a lesion is present. It does not detect lesions or confirm a normal liver."
