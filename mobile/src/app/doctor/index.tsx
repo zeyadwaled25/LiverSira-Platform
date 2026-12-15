@@ -94,6 +94,15 @@ export default function Dashboard() {
               )}
             </Todo>
           )}
+          {!!data?.cases_critical && (
+            <Todo icon="flag">
+              <Txt size={14}>{t("dash.todoCritical", { n: data.cases_critical })}</Txt>
+              <LinkText
+                title={t("dash.open")}
+                onPress={() => router.navigate({ pathname: "/doctor/history", params: { filter: "flagged" } })}
+              />
+            </Todo>
+          )}
           {!!data?.cases_to_review && (
             <Todo icon="flag">
               <Txt size={14}>{t("dash.todoReview", { n: data.cases_to_review })}</Txt>
@@ -113,6 +122,20 @@ export default function Dashboard() {
           )}
           {data && !data.cases_to_review && verified && !data.requests_waiting ? <Muted>{t("dash.allDone")}</Muted> : null}
         </Card>
+
+        {data?.review_first?.length ? (
+          <>
+            <Row style={{ justifyContent: "space-between" }}>
+              <H2>{t("dash.reviewFirst")}</H2>
+              <LinkText
+                title={t("dash.all")}
+                onPress={() => router.navigate({ pathname: "/doctor/history", params: { filter: "flagged" } })}
+              />
+            </Row>
+            <Muted>{t("dash.reviewFirstHint")}</Muted>
+            <CaseList items={data.review_first} />
+          </>
+        ) : null}
 
         <Row style={{ justifyContent: "space-between" }}>
           <H2>{t("dash.recent")}</H2>

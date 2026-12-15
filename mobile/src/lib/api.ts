@@ -217,6 +217,7 @@ export const api = {
   cases: (params: {
     flagged?: boolean;
     review?: "pending" | "done";
+    sort?: "newest" | "priority";
     days?: number;
     q?: string;
     limit?: number;

@@ -224,6 +224,9 @@ export interface CaseSummary {
   /** The doctor who filed the case; other doctors linked to the patient may only read it. */
   doctor_user_id?: number;
   doctor_name?: string | null;
+  /** The review order: 1 critical flag, 2 review flag, 3 a count above 0 the model (C3) estimated with no
+   * flag; null when nothing needs checking first. */
+  review_priority?: 1 | 2 | 3 | null;
 }
 
 export interface CasePage {
@@ -366,12 +369,14 @@ export interface Dashboard {
   cases_total: number;
   cases_this_week: number;
   cases_flagged: number;
+  cases_critical?: number;
   cases_to_review: number;
   patient_cases: number;
   patients_linked: number;
   requests_waiting: number;
   verification_status: string;
   recent: CaseSummary[];
+  review_first?: CaseSummary[];
 }
 
 export interface Consents {

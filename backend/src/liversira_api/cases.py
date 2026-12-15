@@ -118,6 +118,29 @@ def report_part(result: dict[str, Any], text: str) -> dict[str, Any]:
     }
 
 
+# Review order (the AI's review queue, Amendment 10 section 6): critical flags first, then review flags,
+# then a count above 0 that C3 gave with no flag at all. No flag brings that last kind to a doctor, and
+# C3's count is a model's estimate, not a number the report states (``scripts/nlp/monitor.py --queue``).
+CRITICAL, REVIEW, C3_COUNT = 1, 2, 3
+REVIEW_PRIORITIES = {CRITICAL: "critical", REVIEW: "review", C3_COUNT: "c3_count"}
+
+
+def review_priority(content: dict[str, Any]) -> int | None:
+    """Where a case goes in the review order: ``CRITICAL``, ``REVIEW``, ``C3_COUNT``, or None (nothing to
+    check first). The pipeline's own severities decide the first two; a Platform flag (the image-report
+    cross-check) counts as a review flag."""
+    report = content.get("report") or {}
+    result = report.get("result") or {}
+    severities = {f.get("severity", "review") for f in result.get("review_flags") or []} - {"info"}
+    if "critical" in severities:
+        return CRITICAL
+    if severities or content.get("flags"):
+        return REVIEW
+    if result.get("count_source") == "C3" and result.get("lesion_count") not in (None, "0", 0):
+        return C3_COUNT
+    return None
+
+
 def _flag(code: str, field: str, message: str, pipeline_code: str | None = None) -> dict[str, Any]:
     return {"code": code, "field": field, "field_name": FIELD_NAMES[field], "message": message,
             "pipeline_code": pipeline_code}

@@ -28,7 +28,12 @@ afterEach(() => {
   tokenStore.clear();
 });
 
-async function renderAs(user: User, path = "/", profile?: Partial<DoctorProfile>) {
+async function renderAs(
+  user: User,
+  path = "/",
+  profile?: Partial<DoctorProfile>,
+  dashboard?: Partial<Awaited<ReturnType<typeof api.dashboard>>>,
+) {
   tokenStore.set("token");
   vi.spyOn(api, "me").mockResolvedValue(user);
   vi.spyOn(api, "dashboard").mockResolvedValue({
@@ -41,6 +46,7 @@ async function renderAs(user: User, path = "/", profile?: Partial<DoctorProfile>
     requests_waiting: 0,
     verification_status: user.verification_status ?? "NOT_SUBMITTED",
     recent: [],
+    ...dashboard,
   });
   vi.spyOn(api, "models").mockResolvedValue([]);
   vi.spyOn(api, "verificationQueue").mockResolvedValue({ items: [], total: 0 });
@@ -347,6 +353,38 @@ test("the dashboard's review count opens History on the same cases, with the sam
   );
   const done = (await screen.findByText("done.png")).closest("a")!;
   expect(done).toHaveTextContent("Reviewed");
+});
+
+test("the dashboard lists critical flags first, then review flags, then counts the model estimated", async () => {
+  const row = {
+    created_at: "2026-12-10T10:00:00Z",
+    image_status: "ok" as const,
+    image_label: "malignant",
+    report_status: "ok" as const,
+    same_exam: false,
+    flag_fields: [],
+    review_state: "NOT_STARTED",
+  };
+  await renderAs({ ...base, role: "DOCTOR", verification_status: "APPROVED" }, "/", undefined, {
+    cases_flagged: 3,
+    cases_critical: 1,
+    review_first: [
+      { ...row, id: 4, image_name: "critical.png", flag_count: 1, review_priority: 1 },
+      { ...row, id: 3, image_name: "review.png", flag_count: 1, review_priority: 2 },
+      { ...row, id: 2, image_name: "estimated.png", flag_count: 0, review_priority: 3 },
+    ],
+  });
+  const section = await screen.findByRole("region", { name: "Review first" });
+  const names = Array.from(section.querySelectorAll("strong")).map((el) => el.textContent);
+  expect(names).toEqual(["critical.png", "review.png", "estimated.png"]);
+  expect(screen.getByText("critical.png").closest("a")).toHaveTextContent("Critical flag");
+  expect(screen.getByText("estimated.png").closest("a")).toHaveTextContent("Count estimated by the model");
+  expect(screen.getByText("estimated.png").closest("a")).not.toHaveTextContent("No review flags");
+  expect(screen.getByText(/1 case\(s\) have a critical flag/)).toBeInTheDocument();
+
+  const cases = vi.spyOn(api, "cases").mockResolvedValue({ items: [], total: 0, limit: 10, offset: 0 });
+  await act(async () => fireEvent.click(screen.getByText("To check first").closest("a")!));
+  expect(cases).toHaveBeenLastCalledWith(expect.objectContaining({ flagged: true, sort: "priority" }));
 });
 
 test("a linked patient's case filed by another doctor opens read only", async () => {

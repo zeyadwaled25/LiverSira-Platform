@@ -69,7 +69,7 @@ routes need `Authorization: Bearer <token>`, and each user sees only their own c
 | GET | `/api/auth/google/start` | Opened in a browser: `return_to` (a path on this server, a CORS origin, or `liversira://…`), `challenge` (base64url SHA-256 of the app's verifier), `role` (`DOCTOR`/`PATIENT`), `remember`. Goes to Google, then back to `return_to` with `ticket` (or `error`: `cancelled`, `wrong_role` + `role`, `suspended`, `email_unverified`, `signup_closed`, `patients_off`, `admin_password`, `google_off`, `expired`). After `#` for a web page, as a query for an app link |
 | POST | `/api/auth/google/exchange` | `{ticket, verifier}` → token. The ticket lasts 2 minutes, works once, and only with the verifier that started the sign-in. A Google account signs in to the account it is linked to, else to the account with its (Google-verified) e-mail, which it then links; else a new account of `role` is made (no password). Administrators keep to their password |
 | POST | `/api/auth/password` | `{current_password?, new_password, remember?}` → a new token. Changes the password (the current one is required when the account has one) or sets the first one of a Google account. Every other session ends |
-| GET | `/api/dashboard` | DOCTOR: counts (cases, this week, flagged, waiting for review, linked patients, unanswered requests), the verification status and the 6 newest cases |
+| GET | `/api/dashboard` | DOCTOR: counts (cases, this week, to check first (`cases_flagged`), not-reviewed cases with a critical flag (`cases_critical`), waiting for review, linked patients, unanswered requests), the verification status, the 6 newest cases, and `review_first`: up to 5 not-reviewed cases in the review order (below) |
 | POST | `/api/auth/token` | The same sign-in as a form, for `/docs` |
 | GET | `/api/auth/me` | The signed-in user with `role`, `account_status`, `verification_status`, `capabilities` and the server's `features` |
 | POST | `/api/auth/logout` | Sign out everywhere: every token of the account stops working |
@@ -106,7 +106,7 @@ routes need `Authorization: Bearer <token>`, and each user sees only their own c
 | POST | `/api/cases` | Multipart `image` (JPG or PNG), `liver_confirmed` (must be `true`: no model checks the organ, 422 otherwise), `deidentified_confirmed` (must be `true`: the data is synthetic or de-identified, recorded as `data_attestation`), optional `report_text`, `same_exam` (bool). Runs both models, builds the Case review content and saves the case with its image and one immutable inference record per model run (`inferences`). 413 too large, 415 not a JPG/PNG, 503 image model missing. A missing report model does not fail the case: its `report.status` is `unavailable` |
 | GET | `/api/cases/{id}/inferences` | The case's inference records with their provenance: artifact checksums, calibration and preprocessing versions, the pipeline's own `versions`, the liver-text filter the Platform ran (`upstream_preprocessing`), the input's SHA-256 and checks, the runtime (torch, device), the AI commit and the request's correlation ID |
 | POST | `/api/cases/validate` | Multipart `image`. Checks the image before analysis and stores nothing (see *Image checks*) |
-| GET | `/api/cases` | The user's cases, newest first: `flagged` (true/false), `review` (`pending`: waiting for review, as the dashboard counts it; `done`: reviewed), `days` (the last N days), `patient_id` (a linked patient's whole history, including cases other linked doctors filed, when the consent is v2 or later), `q` (image file name), `limit`, `offset` |
+| GET | `/api/cases` | The user's cases, newest first, or with `sort=priority` in the review order (below): `flagged` (true: a review flag, or a count above 0 from C3 with no flag; false: neither), `review` (`pending`: waiting for review, as the dashboard counts it; `done`: reviewed), `days` (the last N days), `patient_id` (a linked patient's whole history, including cases other linked doctors filed, when the consent is v2 or later), `q` (image file name), `limit`, `offset`. Each case has `review_priority` |
 | GET | `/api/cases/{id}` | One case, as `POST` returned it, with `doctor_user_id` and `doctor_name` (who filed it). A linked patient's case filed by another doctor is readable (audited as `case.view_shared`) when the patient's consent is v2 or later; only the filing doctor reviews, changes or deletes it |
 | GET | `/api/cases/{id}/image` | The case's stored image: re-encoded without metadata (EXIF, text chunks), orientation applied. Cases saved before migration 0003: as uploaded |
 | DELETE | `/api/cases/{id}` | Delete the case with its image and report |
@@ -176,6 +176,19 @@ never deleted by the demo retention nor by its doctor) and its doctor sees it on
 and consent are open. `patient_reports` hold the status and the published revision; `report_revisions`
 are append-only (decision D-09). Patients read `/api/me/examinations`, built from an allowlist
 (`PatientExamination`): a test checks that no AI field name or result ever appears in a patient answer.
+
+### The review order
+
+Each case gets a `review_priority` when it is saved (migration 0010 fills it for older cases), the same
+order as the AI's review queue (LiverSira-AI `scripts/nlp/monitor.py --queue`, Amendment 10 section 6):
+
+1. a **critical** pipeline flag (`presence_count_conflict`, `empty_liver_text`, ...);
+2. a **review** flag: a pipeline flag of severity review, or the Platform's image-report cross-check;
+3. a count **above 0 that C3 gave with no flag**: C3 estimated it (no sentence states the number), and
+   no flag would bring it to a doctor otherwise.
+
+`null`: nothing to check first. Info flags never raise a case. `flagged=true` means priority 1-3 (before
+this, only cases with a flag counted, so a C3 count never reached a doctor).
 
 ## The patient's whole record (Phase 2)
 

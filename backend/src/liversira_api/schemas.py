@@ -204,6 +204,8 @@ class CaseSummary(BaseModel):
     patient_id: int | None = None
     doctor_user_id: int = Field(..., description="The doctor who filed the case")
     doctor_name: str | None = None
+    review_priority: int | None = Field(default=None, description="Review order: 1 critical flag, 2 review flag, "
+                                        "3 a count above 0 from C3 with no flag; null: nothing to check first")
 
 
 class InferenceSummary(BaseModel):

@@ -279,6 +279,61 @@ def test_cases_are_saved_private_listed_and_deletable():
     assert client.get("/api/cases").json()["total"] == 1
 
 
+C3_ONLY = "FINDINGS: The liver shows a hypoechoic area in segment IV."  # no number: the count is C3's, no flag
+
+
+def test_review_order_is_critical_then_review_then_unflagged_c3_counts():
+    from liversira_api.cases import review_priority
+
+    client = client_for(FakeModels(p1=True, c3_count="1"))
+    ids = {name: post_case(client, report, same_exam=False, name=f"{name}.png").json()["id"]
+           for name, report in (("clear", C1), ("c3", C3_ONLY), ("review", C2), ("critical", C4))}
+    page = client.get("/api/cases?flagged=true&sort=priority").json()
+    assert [c["id"] for c in page["items"]] == [ids["critical"], ids["review"], ids["c3"]]
+    assert [c["review_priority"] for c in page["items"]] == [1, 2, 3]
+    # The C3 count has no flag, yet it is in the review order (before, only flag_count > 0 counted).
+    assert page["items"][2]["flag_count"] == 0
+    assert [c["id"] for c in client.get("/api/cases?flagged=false").json()["items"]] == [ids["clear"]]
+    newest = client.get("/api/cases").json()["items"]
+    assert [c["id"] for c in newest] == [ids["critical"], ids["review"], ids["c3"], ids["clear"]]
+    assert [c["id"] for c in client.get("/api/cases?sort=priority").json()["items"]] == [
+        ids["critical"], ids["review"], ids["c3"], ids["clear"]]
+
+    dash = client.get("/api/dashboard").json()
+    assert dash["cases_flagged"] == 3 and dash["cases_critical"] == 1
+    assert [c["id"] for c in dash["review_first"]] == [ids["critical"], ids["review"], ids["c3"]]
+    flags = client.get(f"/api/cases/{ids['critical']}/review").json()["flag_codes"]
+    r = client.post(f"/api/cases/{ids['critical']}/reviews",
+                    json={"acknowledged_flags": flags, "interpretation": "Synthetic", "next_action": "none"})
+    assert r.status_code in (200, 201), r.text
+    dash = client.get("/api/dashboard").json()
+    assert dash["cases_critical"] == 0 and [c["id"] for c in dash["review_first"]] == [ids["review"], ids["c3"]]
+
+    # Info flags never raise a case; a Platform flag (the image-report cross-check) is a review flag.
+    info = {"report": {"result": {"review_flags": [{"code": "ocr_repaired", "severity": "info"}],
+                                  "count_source": "parser_v1_2", "lesion_count": "1"}}, "flags": []}
+    assert review_priority(info) is None
+    assert review_priority({"report": None, "flags": [{"code": "report_no_lesion_image_lesion"}]}) == 2
+    assert review_priority({"report": {"result": {"review_flags": [], "count_source": "C3",
+                                                  "lesion_count": "0"}}, "flags": []}) is None
+
+
+def test_the_migration_fills_the_review_order_of_existing_cases():
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "migrations" / "versions" / "0010_review_priority.py"
+    spec = importlib.util.spec_from_file_location("m0010", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    from liversira_api.cases import review_priority
+
+    client = client_for(FakeModels(p1=True, c3_count="1"))
+    for report in (C1, C3_ONLY, C2, C4, None):
+        content = client.get(f"/api/cases/{post_case(client, report, same_exam=True).json()['id']}").json()
+        assert module._priority(content) == review_priority(content)
+
+
 def test_cases_need_sign_in():
     client = TestClient(create_app(Settings(database_url="sqlite://", jwt_secret=SECRET), FakeModels()))
     assert client.get("/api/cases").status_code == 401

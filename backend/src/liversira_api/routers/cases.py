@@ -10,12 +10,13 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile, status
+from sqlalchemy import case as sa_case
 from sqlalchemy import func, or_, select
 
 from liversira_api import audit
 
 from liversira_api.ai.adapter import ModelUnavailable, cv_record, nlp_record
-from liversira_api.cases import build_case
+from liversira_api.cases import build_case, review_priority
 from liversira_api.deidentify import DEIDENTIFY_VERSION, deidentify
 from liversira_api.deps import ActorDep, CorrelationDep, DbDep, ModelsDep, SettingsDep
 from liversira_api.inferences import add_inference
@@ -175,7 +176,7 @@ def create_case(actor: ActorDep, request: Request, db: DbDep, models: ModelsDep,
         same_exam=same_exam, image_label=content["image"]["label"], image_status=content["image"]["status"],
         report_status=content["report"]["status"] if content["report"] else None,
         flag_count=len(content["flags"]), flag_fields=sorted({f["field_name"] for f in content["flags"]}),
-        content=content, liver_confirmed=True,
+        review_priority=review_priority(content), content=content, liver_confirmed=True,
         data_attestation=ATTESTATION if deidentified_confirmed else AUTO_ATTESTATION, created_at=now,
         expires_at=expiry_for(now, settings.demo_retention_days),
     )
@@ -203,14 +204,18 @@ def create_case(actor: ActorDep, request: Request, db: DbDep, models: ModelsDep,
 
 @router.get("", response_model=CasePage)
 def list_cases(actor: ActorDep, db: DbDep,
-               flagged: Annotated[bool | None, Query(description="Only cases with (true) or without (false) "
-                                                                 "review flags")] = None,
+               flagged: Annotated[bool | None, Query(description="Only cases that need checking first (true: a "
+                                                                 "review flag, or a count above 0 from C3) or "
+                                                                 "not (false)")] = None,
                q: Annotated[str | None, Query(max_length=120, description="Search the image file name")] = None,
                patient_id: Annotated[int | None, Query(description="Only this linked patient's cases")] = None,
                review: Annotated[Literal["pending", "done"] | None,
                                  Query(description="pending: a usable result not yet reviewed (as the dashboard "
                                                    "counts it); done: reviewed")] = None,
                days: Annotated[int | None, Query(ge=1, le=366, description="Only cases from the last N days")] = None,
+               sort: Annotated[Literal["newest", "priority"], Query(
+                   description="newest first, or the review order: critical flags, review flags, counts above 0 "
+                               "from C3, then the rest (newest first within each)")] = "newest",
                limit: Annotated[int, Query(ge=1, le=100)] = 20,
                offset: Annotated[int, Query(ge=0)] = 0) -> CasePage:
     """The signed-in doctor's cases, newest first: research cases, and patients' cases while the care
@@ -223,7 +228,7 @@ def list_cases(actor: ActorDep, db: DbDep,
         # A linked patient's whole history, whoever filed each case (read only for the others' cases).
         where = [Case.patient_id == patient_id]
     if flagged is not None:
-        where.append(Case.flag_count > 0 if flagged else Case.flag_count == 0)
+        where.append(Case.review_priority.is_not(None) if flagged else Case.review_priority.is_(None))
     if patient_id is not None:
         where.append(Case.patient_id == patient_id)
     if review == "pending":
@@ -235,9 +240,15 @@ def list_cases(actor: ActorDep, db: DbDep,
     if q:
         where.append(Case.image_name.ilike(f"%{escape_like(q)}%", escape="\\"))
     total = db.scalar(select(func.count()).select_from(Case).where(*where))
-    rows = db.scalars(select(Case).where(*where)
-                      .order_by(Case.created_at.desc(), Case.id.desc()).limit(limit).offset(offset)).all()
+    order = (*priority_order(), Case.created_at.desc(), Case.id.desc()) if sort == "priority" else (
+        Case.created_at.desc(), Case.id.desc())
+    rows = db.scalars(select(Case).where(*where).order_by(*order).limit(limit).offset(offset)).all()
     return CasePage(items=rows, total=total, limit=limit, offset=offset)
+
+
+def priority_order():
+    """ORDER BY the review priority, cases with none last (the same on SQLite and PostgreSQL)."""
+    return (sa_case((Case.review_priority.is_(None), 1), else_=0), Case.review_priority)
 
 
 def escape_like(text: str) -> str:

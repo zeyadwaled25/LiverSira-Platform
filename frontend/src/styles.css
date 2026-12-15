@@ -1637,6 +1637,7 @@ a.stat:hover {
   gap: 1rem;
   align-items: start;
 }
+.dash-main,
 .dash-side {
   display: flex;
   flex-direction: column;

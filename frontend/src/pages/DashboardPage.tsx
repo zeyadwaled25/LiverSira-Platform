@@ -78,26 +78,40 @@ export default function DashboardPage() {
       </section>
 
       <div className="dash-grid">
-        <section className="card">
-          <div className="section-head">
-            <h2>{t("dash.recent")}</h2>
-            <Link to="/history" className="small">
-              {t("dash.all")}
-            </Link>
-          </div>
-          {data && data.recent.length === 0 ? (
-            <div className="empty">
-              <p className="muted">{t("history.empty")}</p>
-              <Link to="/new" className="btn primary">
-                {t("history.start")}
+        <div className="dash-main">
+          {!!data?.review_first?.length && (
+            <section className="card" aria-label={t("dash.reviewFirst")}>
+              <div className="section-head">
+                <h2>{t("dash.reviewFirst")}</h2>
+                <Link to="/history?filter=flagged" className="small">
+                  {t("dash.all")}
+                </Link>
+              </div>
+              <p className="muted small">{t("dash.reviewFirstHint")}</p>
+              <CaseList items={data.review_first} />
+            </section>
+          )}
+          <section className="card">
+            <div className="section-head">
+              <h2>{t("dash.recent")}</h2>
+              <Link to="/history" className="small">
+                {t("dash.all")}
               </Link>
             </div>
-          ) : data ? (
-            <CaseList items={data.recent} />
-          ) : (
-            !error && <SkeletonRows rows={3} compact />
-          )}
-        </section>
+            {data && data.recent.length === 0 ? (
+              <div className="empty">
+                <p className="muted">{t("history.empty")}</p>
+                <Link to="/new" className="btn primary">
+                  {t("history.start")}
+                </Link>
+              </div>
+            ) : data ? (
+              <CaseList items={data.recent} />
+            ) : (
+              !error && <SkeletonRows rows={3} compact />
+            )}
+          </section>
+        </div>
 
         <aside className="dash-side">
           <section className="card">
@@ -109,6 +123,15 @@ export default function DashboardPage() {
                   <span>
                     {user?.verification_status === "PENDING" ? t("nudge.pending") : t("dash.todoVerify")}{" "}
                     {user?.verification_status !== "PENDING" && <Link to="/verification">{t("nudge.action")}</Link>}
+                  </span>
+                </li>
+              )}
+              {!!data?.cases_critical && (
+                <li>
+                  <FlagIcon />
+                  <span>
+                    {t("dash.todoCritical", { n: data.cases_critical })}{" "}
+                    <Link to="/history?filter=flagged">{t("dash.open")}</Link>
                   </span>
                 </li>
               )}
