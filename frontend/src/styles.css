@@ -1629,6 +1629,12 @@ a.stat:hover {
   color: var(--text-2);
   font-weight: 500;
 }
+/* The placeholder is exactly one line of the number, so the tile keeps its size when the number comes. */
+.stat-value .skeleton {
+  vertical-align: top;
+  width: 2.2ch;
+  height: 1.1em;
+}
 .stat.flag .stat-value {
   color: var(--flag-text);
 }

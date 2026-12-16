@@ -54,10 +54,15 @@ export default function PatientPage() {
   // request on its way, so it is sent once.
   const onSummary = tab === "summary";
   const [summary, setSummary] = useState<Promise<Summary> | undefined>(undefined);
+  // The details card appears once the summary is on screen: on a phone it sits under the summary, which
+  // would otherwise push it down as it replaces its placeholder (a layout shift).
+  const [summaryShown, setSummaryShown] = useState(false);
+  const showDetails = useCallback(() => setSummaryShown(true), []);
   useEffect(() => {
     if (!onSummary) return setSummary(undefined);
     const load = api.patientSummary(patientId);
     load.catch(() => {}); // the summary panel shows this error
+    setSummaryShown(false);
     setSummary(load);
   }, [patientId, version, onSummary]);
 
@@ -119,43 +124,45 @@ export default function PatientPage() {
             <section className="card">
               <h2>{t("rec.summaryTitle")}</h2>
               <p className="muted small">{t("rec.summaryLead")}</p>
-              <PatientSummary key={version} patientId={patient.id} load={summary} />
+              <PatientSummary key={version} patientId={patient.id} load={summary} onShown={showDetails} />
             </section>
-            <aside className="dash-side">
-              <section className="card">
-                <h2>{t("patient.details")}</h2>
-                <dl className="versions">
-                  <div className="version-row">
-                    <dt>{t("patients.ref")}</dt>
-                    <dd>
-                      <bdi>{patient.public_ref}</bdi>
-                    </dd>
-                  </div>
-                  <div className="version-row">
-                    <dt>{t("patients.birthYear")}</dt>
-                    <dd>{patient.birth_year ?? "—"}</dd>
-                  </div>
-                  <div className="version-row">
-                    <dt>{t("patients.sex")}</dt>
-                    <dd>{patient.sex && hasKey(sexKey) ? t(sexKey) : "—"}</dd>
-                  </div>
-                  <div className="version-row">
-                    <dt>{t("patients.link")}</dt>
-                    <dd>
-                      <span className="status-pill ok">{t("care.ACTIVE")}</span>
-                    </dd>
-                  </div>
-                  <div className="version-row">
-                    <dt>{t("patient.since")}</dt>
-                    <dd>{patient.link.accepted_at ? dateTime(patient.link.accepted_at) : "—"}</dd>
-                  </div>
-                  <div className="version-row">
-                    <dt>{t("patients.consent")}</dt>
-                    <dd>{patient.consent ? t(`consent.${patient.consent}`) : "—"}</dd>
-                  </div>
-                </dl>
-              </section>
-            </aside>
+            {summaryShown && (
+              <aside className="dash-side">
+                <section className="card">
+                  <h2>{t("patient.details")}</h2>
+                  <dl className="versions">
+                    <div className="version-row">
+                      <dt>{t("patients.ref")}</dt>
+                      <dd>
+                        <bdi>{patient.public_ref}</bdi>
+                      </dd>
+                    </div>
+                    <div className="version-row">
+                      <dt>{t("patients.birthYear")}</dt>
+                      <dd>{patient.birth_year ?? "—"}</dd>
+                    </div>
+                    <div className="version-row">
+                      <dt>{t("patients.sex")}</dt>
+                      <dd>{patient.sex && hasKey(sexKey) ? t(sexKey) : "—"}</dd>
+                    </div>
+                    <div className="version-row">
+                      <dt>{t("patients.link")}</dt>
+                      <dd>
+                        <span className="status-pill ok">{t("care.ACTIVE")}</span>
+                      </dd>
+                    </div>
+                    <div className="version-row">
+                      <dt>{t("patient.since")}</dt>
+                      <dd>{patient.link.accepted_at ? dateTime(patient.link.accepted_at) : "—"}</dd>
+                    </div>
+                    <div className="version-row">
+                      <dt>{t("patients.consent")}</dt>
+                      <dd>{patient.consent ? t(`consent.${patient.consent}`) : "—"}</dd>
+                    </div>
+                  </dl>
+                </section>
+              </aside>
+            )}
           </div>
         )}
 

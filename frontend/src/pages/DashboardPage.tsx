@@ -79,6 +79,14 @@ export default function DashboardPage() {
 
       <div className="dash-grid">
         <div className="dash-main">
+          {/* Until the numbers come, one placeholder card holds the place of the lists: "Check first" (only
+              when something needs checking) would otherwise push "Recent cases" down as it appears, the
+              page's largest layout shift (Lighthouse CLS 0.40 on a phone). */}
+          {!data && !error && (
+            <section className="card">
+              <SkeletonRows rows={3} compact />
+            </section>
+          )}
           {!!data?.review_first?.length && (
             <section className="card" aria-label={t("dash.reviewFirst")}>
               <div className="section-head">
@@ -91,26 +99,26 @@ export default function DashboardPage() {
               <CaseList items={data.review_first} />
             </section>
           )}
-          <section className="card">
-            <div className="section-head">
-              <h2>{t("dash.recent")}</h2>
-              <Link to="/history" className="small">
-                {t("dash.all")}
-              </Link>
-            </div>
-            {data && data.recent.length === 0 ? (
-              <div className="empty">
-                <p className="muted">{t("history.empty")}</p>
-                <Link to="/new" className="btn primary">
-                  {t("history.start")}
+          {(data || error) && (
+            <section className="card">
+              <div className="section-head">
+                <h2>{t("dash.recent")}</h2>
+                <Link to="/history" className="small">
+                  {t("dash.all")}
                 </Link>
               </div>
-            ) : data ? (
-              <CaseList items={data.recent} />
-            ) : (
-              !error && <SkeletonRows rows={3} compact />
-            )}
-          </section>
+              {data && data.recent.length === 0 ? (
+                <div className="empty">
+                  <p className="muted">{t("history.empty")}</p>
+                  <Link to="/new" className="btn primary">
+                    {t("history.start")}
+                  </Link>
+                </div>
+              ) : (
+                data && <CaseList items={data.recent} />
+              )}
+            </section>
+          )}
         </div>
 
         <aside className="dash-side">
