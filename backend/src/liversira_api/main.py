@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from liversira_api.config import Settings, get_settings
 from liversira_api.db import Database
 from liversira_api.latency import LatencyMiddleware, LatencyWindow
+from liversira_api.tracing import setup_tracing, shutdown_tracing
 from liversira_api.ratelimit import RateLimiter
 from liversira_api.routers import admin, auth, care, cases, dashboard, predictions, records, review, verification
 from liversira_api.services import ModelService, Models
@@ -63,6 +64,7 @@ def create_app(settings: Settings | None = None, models: Models | None = None) -
         yield
         if worker:
             worker.stop()
+        shutdown_tracing(app)
 
     docs = settings.show_docs  # off in production unless LIVERSIRA_DOCS_ENABLED (audit F-19)
     app = FastAPI(title="LiverSira AI API", version="0.1.0", description=DESCRIPTION, lifespan=lifespan,
@@ -114,6 +116,8 @@ def create_app(settings: Settings | None = None, models: Models | None = None) -
     app.state.latency = LatencyWindow(settings.latency_window) if settings.latency_window > 0 else None
     if app.state.latency is not None:
         app.add_middleware(LatencyMiddleware, window=app.state.latency)
+    # Off by default (LIVERSIRA_TRACING): then the OpenTelemetry SDK is not even imported.
+    setup_tracing(app, app.state.database.engine, settings)
 
     @app.exception_handler(Exception)
     async def unexpected(request: Request, exc: Exception) -> JSONResponse:

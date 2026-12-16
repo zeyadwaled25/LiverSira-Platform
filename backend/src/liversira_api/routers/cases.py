@@ -34,6 +34,7 @@ from liversira_api.policies.cases import (
 )
 from liversira_api.retention import expiry_for
 from liversira_api.storage import get_storage, strip_metadata
+from liversira_api.tracing import model_span
 from liversira_api.routers.predictions import read_image, read_upload
 from liversira_api.schemas import CaseOut, CasePage, InferenceOut
 from liversira_api.validation import IMAGE_CHECKS_VERSION, validate_image
@@ -135,7 +136,9 @@ def create_case(actor: ActorDep, request: Request, db: DbDep, models: ModelsDep,
         # Before any model reads it and before it is stored: the identifiers never reach either.
         report_text, removed = deidentify(report_text)
     try:
-        image_result = models.predict_image(picture)
+        with model_span(request.app, "cv") as outcome:
+            image_result = models.predict_image(picture)
+            outcome(image_result.get("status", "ok") if isinstance(image_result, dict) else "ok")
     except ModelUnavailable:
         # The reason (file paths, hashes) is in the server log, not in the answer (audit F-18).
         audit.record(db, "case.create", actor=actor, outcome=audit.FAILURE, request=request,
@@ -146,7 +149,9 @@ def create_case(actor: ActorDep, request: Request, db: DbDep, models: ModelsDep,
     report_error_kind = None
     if report_text is not None:
         try:
-            report_result = models.analyze_report(report_text)
+            with model_span(request.app, "nlp") as outcome:
+                report_result = models.analyze_report(report_text)
+                outcome("ok")
         except ModelUnavailable:
             report_error_kind = "unavailable"  # the case's report part says it was not analysed
         except Exception as exc:

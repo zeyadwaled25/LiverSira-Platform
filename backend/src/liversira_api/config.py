@@ -70,6 +70,11 @@ class Settings:
     # Response times per route for the admin's monitoring page (latency.py): the newest N per route, in
     # this process's memory. 0 turns the timing off.
     latency_window: int = 1000
+    # OpenTelemetry tracing (tracing.py), off by default. The OTLP endpoint and headers come from the
+    # standard OTEL_EXPORTER_OTLP_* variables.
+    tracing_enabled: bool = False
+    tracing_exporter: str = "otlp"  # otlp or console
+    tracing_sample_ratio: float = 0.1
 
     def __post_init__(self) -> None:
         if self.phase2_registry is None:
@@ -128,6 +133,10 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         google_return_schemes=_list(env["LIVERSIRA_GOOGLE_RETURN_SCHEMES"]) if env.get("LIVERSIRA_GOOGLE_RETURN_SCHEMES")
         else defaults.google_return_schemes,
         latency_window=int(env.get("LIVERSIRA_LATENCY_WINDOW") or defaults.latency_window),
+        tracing_enabled=_bool(env.get("LIVERSIRA_TRACING"), False),
+        tracing_exporter=(env.get("LIVERSIRA_TRACING_EXPORTER") or defaults.tracing_exporter).strip().lower(),
+        tracing_sample_ratio=min(max(float(env.get("LIVERSIRA_TRACING_SAMPLE_RATIO") or
+                                           defaults.tracing_sample_ratio), 0.0), 1.0),
     )
 
 

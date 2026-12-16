@@ -132,6 +132,27 @@ The Docker image runs anywhere that runs one and gives it about 1 GB of memory. 
 URL it falls back to SQLite inside the container and says so in the log, so data is lost on restart.
 Build it from a checkout whose `ml/` checkpoints are pulled from Git LFS.
 
+## Tracing (optional)
+
+Off by default. To follow a slow request down to its SQL statements and the model call, set on the
+Space (or in `docker compose`):
+
+| Variable | Example |
+|---|---|
+| `LIVERSIRA_TRACING` | `true` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | the OTLP/HTTP address of any tracing backend you already use (Grafana Cloud, Honeycomb, a Jaeger you run elsewhere) |
+| `OTEL_EXPORTER_OTLP_HEADERS` | its API key, as a Space **secret** (`authorization=Bearer ...`) |
+| `LIVERSIRA_TRACING_SAMPLE_RATIO` | `0.1` (default: 10% of requests) |
+
+Or `LIVERSIRA_TRACING_EXPORTER=console` to print the spans in the server log, with no backend at all.
+The project adds no tracing service of its own.
+
+Each trace has one span per request, named by its route (`POST /api/cases`), one per SQL statement,
+and `model.cv.predict` / `model.nlp.analyze` around the model calls. What is sent is filtered in the
+server first (`backend/src/liversira_api/tracing.py`, `ALLOWED`): method, route template, status code,
+SQL text with `?` placeholders, model kind and outcome. Never the real path (ids), the query string,
+the client address, headers, SQL parameters or an error's message.
+
 ## Database migrations
 
 The schema is managed by Alembic (`backend/migrations/versions/`). `0001` is the baseline: the

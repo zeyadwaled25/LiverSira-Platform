@@ -51,6 +51,9 @@ checkpoint (see the NLP section of the LiverSira-AI README).
 | `LIVERSIRA_PHASE2_REGISTRY` | on in `development`, **off in `production`** | Patients, patient sign-up, doctor-patient links, consent and patient reports. Off: every route answers 404 and the web app hides them. A demo deployment turns it on explicitly with `true`. Test patients only: PENDING_APPROVAL for real use |
 | `LIVERSIRA_FORWARDED_ALLOW_IPS` | `*` | Container and Space only: the proxy addresses whose `X-Forwarded-For` is trusted (audit F-21). Set it where the proxy's address is known |
 | `LIVERSIRA_LATENCY_WINDOW` | `1000` | Response times on the admin's monitoring page: the newest N requests per route are kept in memory for p50/p95/p99. `0` turns the timing off |
+| `LIVERSIRA_TRACING` | `false` | OpenTelemetry traces (request, SQL statement and model spans) with no patient data: see [DEPLOY.md](DEPLOY.md#tracing-optional). Off: the SDK is not even loaded |
+| `LIVERSIRA_TRACING_EXPORTER` | `otlp` | `otlp` (to `OTEL_EXPORTER_OTLP_ENDPOINT`, with `OTEL_EXPORTER_OTLP_HEADERS`) or `console` (the server log) |
+| `LIVERSIRA_TRACING_SAMPLE_RATIO` | `0.1` | Share of traces kept, 0 to 1 |
 | `LIVERSIRA_AI_COMMIT` | unset | The LiverSira-AI commit, recorded with each inference when `ml/` has neither `.git` nor an `AI_COMMIT` file |
 
 The web app reads `VITE_API_URL` at build time when the API is on another origin.

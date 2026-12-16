@@ -69,7 +69,9 @@ def requirements() -> list[str]:
     ml = tomllib.loads((ROOT / "ml" / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     api = tomllib.loads((ROOT / "backend" / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     pins: dict[str, str] = {}
-    for req in ml["dependencies"] + api["dependencies"] + api["optional-dependencies"]["postgres"]:
+    extras = api["optional-dependencies"]
+    # The tracing packages too, so the Space can turn it on with a variable (LIVERSIRA_TRACING); off, they are not loaded.
+    for req in ml["dependencies"] + api["dependencies"] + extras["postgres"] + extras["tracing"]:
         name = req.split("==")[0].split("[")[0].strip().lower()
         if pins.setdefault(name, req) != req:
             raise ValueError(f"ml/ and backend/ pin {name} differently: {pins[name]} vs {req}")
