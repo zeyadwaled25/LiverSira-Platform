@@ -61,6 +61,7 @@ checkpoint (see the NLP section of the LiverSira-AI README).
 | `REDIS_URL` | unset | A Redis shared by several instances (`redis://host:6379/0`), for the cache; needs the `redis` extra. Unreachable at start: logged, and no cache |
 | `LIVERSIRA_CACHE_TTL_SECONDS` | `60` | How long a cached value is kept (each one 10 % more or less, so they do not all expire together) |
 | `LIVERSIRA_CACHE_MAX_ITEMS` | `256` | `memory` only: values kept, least recently used dropped first |
+| `ASSET_BASE_URL` | unset | Build **and** run time: the web app's hashed JS, CSS and fonts load from this address, such as a CDN ([DEPLOY.md](DEPLOY.md#static-files-on-a-cdn-optional)). The API, `index.html` and case images never do |
 | `LIVERSIRA_AI_COMMIT` | unset | The LiverSira-AI commit, recorded with each inference when `ml/` has neither `.git` nor an `AI_COMMIT` file |
 
 The web app reads `VITE_API_URL` at build time when the API is on another origin.

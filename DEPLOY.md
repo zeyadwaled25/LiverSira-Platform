@@ -176,6 +176,31 @@ The model information and the Validation baseline are not in the shared cache on
 read once per process from the frozen files the instance itself checked against their manifests, so
 sharing them could only let one instance show another's files.
 
+## Static files on a CDN (optional)
+
+The built web app's files in `assets/` carry a hash of their content in their name, so the app sends
+them with `Cache-Control: public, max-age=31536000, immutable`; `index.html` is sent with `no-cache`, so
+a new release is picked up on the next visit. That already holds without a CDN.
+
+To serve those hashed files from a CDN later, set the CDN's address when building and when running:
+
+```bash
+docker build --build-arg ASSET_BASE_URL=https://cdn.example.com/liversira .
+# without Docker: ASSET_BASE_URL=... npm --prefix frontend run build, and ASSET_BASE_URL=... for the API
+```
+
+Point the CDN at this app as its origin for `/assets/*` only (a pull CDN). What changes:
+
+* `index.html` loads its scripts, styles and fonts from `https://cdn.example.com/liversira/assets/...`;
+* the API adds the CDN's origin to the Content-Security-Policy for scripts, styles, fonts and images,
+  and sends the hashed files with `Access-Control-Allow-Origin: *` (module scripts and fonts load with
+  CORS from another origin).
+
+What never goes through the CDN: `index.html`, `/favicon.svg`, every `/api/...` call (`connect-src`
+stays `'self'`), case images (`private, no-store`) and anything else behind sign-in. The phone app's
+web version (`/app`) is not moved either. Unset (the default), the build is byte for byte the same as
+before and so are the headers.
+
 ## Database migrations
 
 The schema is managed by Alembic (`backend/migrations/versions/`). `0001` is the baseline: the

@@ -6,6 +6,7 @@ import secrets
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
 log = logging.getLogger(__name__)
 
@@ -15,6 +16,19 @@ DEFAULT_ML_ROOT = Path(__file__).resolve().parents[3] / "ml"
 
 def _list(value: str) -> list[str]:
     return [item.strip() for item in value.split(",") if item.strip()]
+
+
+def asset_origin(value: str | None) -> str:
+    """The origin (``https://cdn.example.com``) of ASSET_BASE_URL, the address the web app's built files
+    were built to load from (frontend/assetBase.ts); "" when unset."""
+    text = (value or "").strip()
+    if not text:
+        return ""
+    parts = urlsplit(text)
+    if parts.scheme not in ("http", "https") or not parts.hostname or parts.query or parts.fragment \
+            or parts.username or parts.password:
+        raise ValueError("ASSET_BASE_URL must be an http(s) URL with no query, fragment or credentials")
+    return f"{parts.scheme}://{parts.netloc}".lower()
 
 
 def _bool(value: str | None, default: bool) -> bool:
@@ -86,6 +100,9 @@ class Settings:
     redis_url: str = ""
     cache_ttl_seconds: float = 60.0
     cache_max_items: int = 256
+    # Optional (ASSET_BASE_URL): the origin the web app's hashed files load from, such as a CDN. The same
+    # value the web app was built with; it is added to the Content-Security-Policy. "" (default): this app.
+    asset_origin: str = ""
 
     def __post_init__(self) -> None:
         if self.phase2_registry is None:
@@ -156,6 +173,7 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         redis_url=(env.get("REDIS_URL") or "").strip(),
         cache_ttl_seconds=float(env.get("LIVERSIRA_CACHE_TTL_SECONDS") or defaults.cache_ttl_seconds),
         cache_max_items=int(env.get("LIVERSIRA_CACHE_MAX_ITEMS") or defaults.cache_max_items),
+        asset_origin=asset_origin(env.get("ASSET_BASE_URL")),
     )
 
 

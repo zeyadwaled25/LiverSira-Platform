@@ -33,6 +33,16 @@ FRAME_ANCESTORS = "'self' https://huggingface.co https://*.hf.space"
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; "
        "media-src 'self' blob:; connect-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; "
        f"form-action 'self'; frame-ancestors {FRAME_ANCESTORS}")
+
+
+def content_security_policy(asset_origin: str = "") -> str:
+    """CSP, plus the origin of the web app's built files when they load from elsewhere (ASSET_BASE_URL):
+    scripts, styles, fonts and images only. connect-src stays 'self': API calls never go there."""
+    csp = CSP
+    if asset_origin:
+        for directive in ("script-src 'self'", "style-src 'self'", "img-src 'self'", "font-src 'self'"):
+            csp = csp.replace(directive, f"{directive} {asset_origin}", 1)
+    return csp
 DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
 # Response compression: Brotli when the client accepts it, gzip otherwise, for bodies of 1000 bytes and
 # more. Not for bodies that are compressed already, where it would only cost CPU: case images (PNG/JPEG,
@@ -97,6 +107,8 @@ def create_app(settings: Settings | None = None, models: Models | None = None) -
                        allow_methods=["GET", "POST", "DELETE"], allow_headers=["Authorization", "Content-Type", "Prefer"],
                        expose_headers=["WWW-Authenticate", "Location", "Preference-Applied"])
 
+    csp = content_security_policy(settings.asset_origin)
+
     @app.middleware("http")
     async def correlation_id(request: Request, call_next):
         # One ID per request, kept with the inference records and audit events it creates. A caller's
@@ -107,7 +119,7 @@ def create_app(settings: Settings | None = None, models: Models | None = None) -
         response.headers["X-Request-ID"] = request.state.correlation_id
         # Security headers (audit F-10). /docs loads Swagger UI from a CDN, so it keeps its own.
         if not request.url.path.startswith(DOCS_PATHS):
-            response.headers.setdefault("Content-Security-Policy", CSP)
+            response.headers.setdefault("Content-Security-Policy", csp)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
         response.headers.setdefault("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
@@ -150,7 +162,7 @@ def create_app(settings: Settings | None = None, models: Models | None = None) -
     app.include_router(cases.router)
     app.include_router(predictions.router)
     if settings.static_dir:
-        serve_web_app(app, settings.static_dir)
+        serve_web_app(app, settings.static_dir, shared=bool(settings.asset_origin))
     return app
 
 
@@ -161,12 +173,16 @@ PHONE_APP = "app"
 IMMUTABLE = ("assets/", f"{PHONE_APP}/_expo/", f"{PHONE_APP}/assets/")
 
 
-def serve_web_app(app: FastAPI, static_dir: Path) -> None:
+def serve_web_app(app: FastAPI, static_dir: Path, shared: bool = False) -> None:
     """Serve the built web app (``frontend/dist``) next to the API, from the same origin.
 
     Files that exist are sent as they are; any other path gets ``index.html``, so the web app's own
     routes (``/cases/12``, ``/history``) work on reload. Under ``/app`` (the phone app, when it was
     built into ``app/``) the fallback is ``app/index.html``. Registered last: the API routes match first.
+
+    ``shared`` (ASSET_BASE_URL is set): a CDN may fetch the hashed files from here and serve them to the
+    web app on another origin, so they also say ``Access-Control-Allow-Origin: *`` (the browser loads
+    module scripts and fonts with CORS). Only those public, hashed files; never ``index.html`` or an API.
     """
     root = static_dir.resolve()
     index = root / "index.html"
@@ -180,8 +196,12 @@ def serve_web_app(app: FastAPI, static_dir: Path) -> None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Not Found")
         file = (root / path).resolve()
         if path and file.is_relative_to(root) and file.is_file():
-            cache = "public, max-age=31536000, immutable" if path.startswith(IMMUTABLE) else "no-cache"
-            return FileResponse(file, headers={"Cache-Control": cache})
+            if not path.startswith(IMMUTABLE):
+                return FileResponse(file, headers={"Cache-Control": "no-cache"})
+            headers = {"Cache-Control": "public, max-age=31536000, immutable"}
+            if shared:
+                headers["Access-Control-Allow-Origin"] = "*"
+            return FileResponse(file, headers=headers)
         if (path == PHONE_APP or path.startswith(f"{PHONE_APP}/")) and phone_index.is_file():
             return FileResponse(phone_index, headers={"Cache-Control": "no-cache"})
         return FileResponse(index, headers={"Cache-Control": "no-cache"})

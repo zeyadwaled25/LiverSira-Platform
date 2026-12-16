@@ -15,6 +15,9 @@ WORKDIR /web
 COPY --from=source /src/frontend/package.json /src/frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY --from=source /src/frontend/ ./
+# Optional: load the hashed JS/CSS/fonts from a CDN (docker build --build-arg ASSET_BASE_URL=https://...).
+# Empty (the default): from the app, as before.
+ARG ASSET_BASE_URL=""
 RUN npm run build
 
 # The phone app's web version (mobile/), served at /app: an iPhone adds it to the home screen.
@@ -43,6 +46,9 @@ COPY --from=web /web/dist /app/web
 COPY --from=phone /phone/dist /app/web/app
 COPY --from=source --chmod=755 /src/deploy/start.sh /app/start.sh
 
+# The same address at run time, for the Content-Security-Policy.
+ARG ASSET_BASE_URL=""
+ENV ASSET_BASE_URL=${ASSET_BASE_URL}
 ENV LIVERSIRA_ENV=production \
     LIVERSIRA_ML_ROOT=/app/ml \
     LIVERSIRA_STATIC_DIR=/app/web \
