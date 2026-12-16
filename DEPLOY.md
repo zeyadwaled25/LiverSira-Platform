@@ -231,11 +231,33 @@ What each instance keeps for itself, and whether that is safe with several:
 | Google sign-in: used tickets | Per process by default (a ticket could be traded once per instance within its 2 minutes, still only with its verifier). With `REDIS_URL`: once in all (`SET NX` that expires with the ticket) |
 | Optional cache (`LIVERSIRA_CACHE=memory`) | Each instance has its own and sees only its own writes, so another instance's numbers can be up to `LIVERSIRA_CACHE_TTL_SECONDS` old. With `REDIS_URL` the cache and its invalidation are shared |
 | Response times on the monitoring page | Per process by design: each instance shows its own window. Behind a round-robin balancer each window is a sample of the same traffic; for one view of all instances use tracing (`LIVERSIRA_TRACING`) |
-| Background analysis (`Prefer: respond-async`) | Safe: the job is in the database (`analysis_jobs`), so any instance answers the poll; each instance runs the jobs it accepted, and a job lost with its instance is reported failed after `LIVERSIRA_ANALYSIS_TIMEOUT_SECONDS` |
+| Background analysis (`Prefer: respond-async`) | Works, but **not durable**: the job's status is in the database (`analysis_jobs`), so any instance answers the poll, but the upload itself (image bytes and report) stays in the memory of the instance that accepted it. See the limits below |
 | Case images and all data | Safe: in the database (`DatabaseStorage`), nothing on the instance's disk |
 | Migrations at start | Safe: `python -m liversira_api.migrate` takes a PostgreSQL advisory lock, so when instances start together one migrates and the others wait, then find the schema current |
 | Retention purge (`LIVERSIRA_DEMO_RETENTION_DAYS`) | Safe: every instance purges at start and hourly; `FOR UPDATE SKIP LOCKED` makes each expired case deleted (and audited) once |
 | Models | Each instance loads its own; `/readyz` keeps it out until they are loaded |
+
+Known limits, by design (no new service is required for one instance):
+
+* **Redis failing after start.** Each instance then logs a warning per failed call and goes on with
+  its own sign-in limit, its own list of used Google tickets and no cache. Requests keep working, but
+  while Redis is down the limits are per instance again (N instances allow N times the limit, and a
+  Google ticket could be traded once per instance within its 2 minutes, still only with its verifier).
+  They are shared again as soon as Redis answers.
+* **`/readyz` does not check Redis**, on purpose: Redis only holds limits and cached numbers that each
+  instance can do without, so a Redis outage should not take every instance out of the load balancer
+  at once. Watch Redis with its own health check and alert on the `Redis failed` warnings.
+* **Background analyses are not durable.** The upload of a `Prefer: respond-async` request is kept in
+  the memory of the instance that accepted it, in its worker queue; only the job's status is in the
+  database. If that instance stops or crashes before the job finishes, nothing can run it again: the
+  job stays pending and is reported failed (503, "upload the case again") after
+  `LIVERSIRA_ANALYSIS_TIMEOUT_SECONDS` (default 600). The app then asks for a new upload. Making jobs
+  recoverable would mean storing uploads before analysis and a shared queue, which is not done here.
+  `LIVERSIRA_ANALYSIS_QUEUE=0` turns background analysis off: every upload is then analysed in its
+  request, as before, header or not.
+* **The Redis computation lock** of the cache lasts 10 s. A computation slower than that can run twice
+  (on two instances), which is only extra work; each lock is released by its own computation only
+  (a token, compare-and-delete), never by one that outlived it.
 
 Checked locally with two uvicorn instances behind this nginx config on PostgreSQL, a sign-in limit of 4
 per minute and 10 wrong passwords: 8 attempts got through before a 429 without Redis (4 per
@@ -272,8 +294,9 @@ case analysis (no patient data: ids, status, times and an error text; finished j
 after a day). Background analysis runs in a thread of the API process, so no worker service is
 needed; a job that was running when the process stopped is reported as failed after
 `LIVERSIRA_ANALYSIS_TIMEOUT_SECONDS` and the app asks for a new upload. With several instances
-behind a load balancer each runs its own jobs, and any instance can answer the poll (the job is
-in the database).
+behind a load balancer each runs its own jobs, and any instance can answer the poll (the job's status
+is in the database, its upload only in the memory of the instance that accepted it: see *Several
+instances*).
 
 ## Research-demo data protection
 

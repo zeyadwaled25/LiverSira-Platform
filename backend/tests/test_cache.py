@@ -68,6 +68,19 @@ class FakeRedis:
         with self.lock:
             self.store.pop(key, None)
 
+    def register_script(self, script):
+        assert "GET" in script and "DEL" in script  # cache.RELEASE: compare-and-delete
+
+        def release(keys, args):
+            self._check()
+            with self.lock:
+                item = self.store.get(keys[0])
+                if item is not None and item[1] == args[0]:
+                    del self.store[keys[0]]
+                    return 1
+                return 0
+        return release
+
 
 # ── choosing the cache ──
 
@@ -184,6 +197,17 @@ def test_one_computation_per_key_across_instances_sharing_redis():
     calls, results = stampede(instances)
     assert len(calls) == 1 and results == [{"value": 42}] * 20
     assert not any(k.startswith("liversira:cache:lock:") for k in store)  # the lock is released
+
+
+def test_a_lock_is_released_only_by_its_own_computation():
+    store = {}
+    one, two = RedisCache(FakeRedis(store)), RedisCache(FakeRedis(store))
+    assert one._lock("k", "token-one") and not two._lock("k", "token-two")
+    store["liversira:cache:lock:k"] = (time.monotonic() + 10, "token-two")  # one's lock expired; two took it
+    one._unlock("k", "token-one")  # one finishes late: it must not delete two's lock
+    assert store["liversira:cache:lock:k"][1] == "token-two"
+    two._unlock("k", "token-two")
+    assert "liversira:cache:lock:k" not in store
 
 
 def test_a_redis_failure_during_a_request_computes_without_the_cache(caplog):
@@ -303,6 +327,17 @@ def test_real_redis_two_instances_share_values_and_invalidation(redis_url):
     assert one.get_or_compute("ns", "k", 60, lambda: {"value": 7}) == {"value": 7}
     stored = one.client.get(f"{cache_module.PREFIX}ns:1:k")
     assert json.loads(stored) == {"value": 7} and 54_000 <= one.client.pttl(f"{cache_module.PREFIX}ns:1:k") <= 66_000
+
+
+def test_real_redis_lock_release_is_compare_and_delete(redis_url):
+    one, two = make_cache("off", redis_url), make_cache("off", redis_url)
+    key = "liversira:cache:lock:k"
+    assert one._lock("k", "token-one")
+    one.client.set(key, "token-two", px=10_000)  # one's lock expired and two took it
+    one._unlock("k", "token-one")
+    assert one.client.get(key) == b"token-two"
+    two._unlock("k", "token-two")
+    assert one.client.get(key) is None
 
 
 def test_real_redis_in_the_app(redis_url):

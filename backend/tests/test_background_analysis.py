@@ -159,10 +159,72 @@ def test_a_job_left_pending_by_a_restart_fails_when_read(tmp_path):
     assert job["status"] == "failed" and job["error_status"] == 503 and job["error_detail"] == analysis.INTERRUPTED
 
 
+class HeldModels(FakeModels):
+    """The image model waits until ``go`` is set, so a job keeps its place in the queue."""
+
+    def __init__(self):
+        super().__init__()
+        self.started, self.go = threading.Event(), threading.Event()
+
+    def predict_image(self, image):
+        self.started.set()
+        self.go.wait(10)
+        return super().predict_image(image)
+
+
 def test_a_full_queue_says_try_again(tmp_path):
-    client = make(tmp_path, analysis_queue=0)
+    models = HeldModels()
+    client = make(tmp_path, models, analysis_queue=1)
+    first = post_async(client)
+    assert first.status_code == 202 and models.started.wait(10)
     r = post_async(client)
     assert r.status_code == 503 and r.headers["retry-after"] == "10"
+    models.go.set()
+    assert wait(client, first.json()["id"])["status"] == "done"
+    assert post_async(client).status_code == 202  # the place was given back
+
+
+def test_queue_zero_turns_background_analysis_off(tmp_path):
+    # LIVERSIRA_ANALYSIS_QUEUE=0: the header is ignored and the upload is analysed in its request.
+    client = make(tmp_path, analysis_queue=0)
+    r = post_async(client)
+    assert r.status_code == 201, r.text
+    assert r.json()["image"]["label"] and "preference-applied" not in r.headers
+    with client.app.state.database.sessions() as db:
+        assert db.scalars(select(AnalysisJob)).all() == []
+
+
+def test_concurrent_uploads_never_take_more_places_than_the_queue_has():
+    queue = analysis.AnalysisQueue(database=None, workers=1, max_waiting=8)
+    barrier = threading.Barrier(50)
+    taken = []
+
+    def take():
+        barrier.wait()
+        taken.append(queue.reserve())
+
+    threads = [threading.Thread(target=take) for _ in range(50)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert taken.count(True) == 8 and queue._queued == 8
+    queue.release()
+    assert queue.reserve() and not queue.reserve()
+    queue.executor.shutdown()
+
+
+def test_a_job_that_cannot_be_created_gives_its_place_back(tmp_path, monkeypatch):
+    client = make(tmp_path, analysis_queue=1)
+    queue = client.app.state.analysis
+
+    def broken(db, user_id):
+        raise RuntimeError("database write failed")
+
+    monkeypatch.setattr(queue, "new_job", broken)
+    with pytest.raises(RuntimeError, match="database write failed"):
+        post_async(client)
+    assert queue._queued == 0
 
 
 def test_without_the_header_the_request_analyses_in_place(tmp_path):

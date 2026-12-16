@@ -9,6 +9,9 @@ first readiness check starts loading them in the background (at most one attempt
 ``RETRY_SECONDS``): a new instance warms up before the load balancer sends it traffic. A model whose
 files differ from their manifest never loads, so that instance never becomes ready.
 
+Redis (REDIS_URL) is not checked on purpose: it holds only limits and cached numbers each instance can
+do without (they fall back to the process), so a Redis outage must not take every instance out at once.
+
 The answers name only the checks and their state: no address, no error text, no version.
 """
 

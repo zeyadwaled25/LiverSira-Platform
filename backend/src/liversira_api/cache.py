@@ -22,6 +22,7 @@ every value cached under the old generation is never read again and simply expir
 import json
 import logging
 import random
+import secrets
 import threading
 import time
 from collections import OrderedDict
@@ -34,6 +35,13 @@ PREFIX = "liversira:cache:"
 JITTER = 0.1  # each value lives 90 % to 110 % of its time to live
 LOCK_MS = 10_000  # a Redis computation lock gives up after this long (a crashed instance)
 WAIT_STEP = 0.05
+# Delete a lock only if it still holds this computation's token.
+RELEASE = """
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  return redis.call('DEL', KEYS[1])
+end
+return 0
+"""
 
 
 class Cache:
@@ -56,12 +64,13 @@ class Cache:
     def _incr(self, key: str) -> int:
         return 0
 
-    def _lock(self, key: str) -> bool:
-        """Take the instance-wide computation lock of ``key`` (True), or see that another instance has it."""
+    def _lock(self, key: str, token: str) -> bool:
+        """Take the instance-wide computation lock of ``key`` as ``token`` (True), or see that another
+        instance has it."""
         return True
 
-    def _unlock(self, key: str) -> None:
-        pass
+    def _unlock(self, key: str, token: str) -> None:
+        """Give the lock back, only if it is still ``token``'s."""
 
     # ── what callers use ──
     def generation(self, namespace: str) -> int:
@@ -85,7 +94,8 @@ class Cache:
             hit = self._safe(self._get, full)
             if hit is not None:
                 return json.loads(hit)
-            owner = self._safe(self._lock, full)
+            token = secrets.token_hex(16)  # this computation's own: only it can release its lock
+            owner = self._safe(self._lock, full, token)
             if owner is False:  # another instance is computing it: wait a little for its answer
                 hit = self._wait(full)
                 if hit is not None:
@@ -97,7 +107,7 @@ class Cache:
                 return json.loads(text)
             finally:
                 if owner:
-                    self._safe(self._unlock, full)
+                    self._safe(self._unlock, full, token)
 
     # ── helpers ──
     def _key_lock(self, key: str) -> threading.Lock:
@@ -174,6 +184,7 @@ class RedisCache(Cache):
     def __init__(self, client) -> None:
         super().__init__()
         self.client = client
+        self._release = client.register_script(RELEASE)
 
     def _get(self, key: str) -> str | None:
         value = self.client.get(PREFIX + key)
@@ -185,11 +196,13 @@ class RedisCache(Cache):
     def _incr(self, key: str) -> int:
         return int(self.client.incr(PREFIX + key))
 
-    def _lock(self, key: str) -> bool:
-        return bool(self.client.set(PREFIX + f"lock:{key}", "1", nx=True, px=LOCK_MS))
+    def _lock(self, key: str, token: str) -> bool:
+        return bool(self.client.set(PREFIX + f"lock:{key}", token, nx=True, px=LOCK_MS))
 
-    def _unlock(self, key: str) -> None:
-        self.client.delete(PREFIX + f"lock:{key}")
+    def _unlock(self, key: str, token: str) -> None:
+        # Compare-and-delete in one step: a computation that outlived its lock (LOCK_MS) must not delete
+        # the lock another instance has taken since.
+        self._release(keys=[PREFIX + f"lock:{key}"], args=[token])
 
 
 def redis_client(url: str, connect=None):

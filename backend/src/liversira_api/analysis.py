@@ -10,6 +10,7 @@ case) or failed (with the status and message the request would have answered). T
 - ``LIVERSIRA_ANALYSIS_WORKERS`` (default 1): analyses at a time. On the free CPU Space one at a time
   is fastest overall; more only share the same cores.
 - ``LIVERSIRA_ANALYSIS_QUEUE`` (default 8): uploads that may wait. Beyond that, 503 with Retry-After.
+  ``0`` turns background analysis off: every upload is analysed in its request, header or not.
 - A job still pending after ``LIVERSIRA_ANALYSIS_TIMEOUT_SECONDS`` (default 600; the process
   restarted or crashed meanwhile, its upload is gone) is failed when it is next read.
 
@@ -52,11 +53,26 @@ class AnalysisQueue:
         self.database, self.max_waiting, self.latency = database, max_waiting, latency
         self.executor = ThreadPoolExecutor(max_workers=max(workers, 1), thread_name_prefix="analysis")
         self._lock = threading.Lock()
-        self._queued = 0  # submitted and not finished
+        self._queued = 0  # places taken: reserved, submitted and not finished
 
-    def full(self) -> bool:
+    @property
+    def enabled(self) -> bool:
+        """False with LIVERSIRA_ANALYSIS_QUEUE=0: the request analyses in place, as without the header."""
+        return self.max_waiting > 0
+
+    def reserve(self) -> bool:
+        """Take a place in the queue, or see that it is full: one check-and-take, so concurrent uploads
+        never go past ``max_waiting``. A place taken is given back by the job when it finishes, or by
+        ``release`` when the job could not be created or submitted."""
         with self._lock:
-            return self._queued >= self.max_waiting
+            if self._queued >= self.max_waiting:
+                return False
+            self._queued += 1
+            return True
+
+    def release(self) -> None:
+        with self._lock:
+            self._queued -= 1
 
     def new_job(self, db, user_id: int) -> AnalysisJob:
         """A pending job, committed (so a poll on any instance finds it). Finished jobs older than a day go."""
@@ -68,9 +84,8 @@ class AnalysisQueue:
         return job
 
     def submit(self, job_id: str, work) -> None:
-        """Run ``work(db) -> case id`` in a worker, with its own database session."""
-        with self._lock:
-            self._queued += 1
+        """Run ``work(db) -> case id`` in a worker, with its own database session, in a place taken with
+        ``reserve`` (the worker gives it back when it finishes)."""
         self.executor.submit(self._run, job_id, work)
 
     def _run(self, job_id: str, work) -> None:

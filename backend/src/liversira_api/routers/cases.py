@@ -138,26 +138,30 @@ def create_case(actor: ActorDep, request: Request, db: DbDep, models: ModelsDep,
     doctor's PRIVATE research case.
 
     With the header ``Prefer: respond-async`` (the web app) the checks above still run first, then the
-    answer is ``202`` with a job at once, and the models run in a background worker
+    answer is ``202`` with a job at once (unless LIVERSIRA_ANALYSIS_QUEUE=0: then ``201`` as without it), and the models run in a background worker
     (``liversira_api.analysis``): poll ``GET /api/cases/jobs/{id}``. The case, its inference records
     and its audit events are the same either way."""
     upload = prepare_case(actor, request, db, settings, image, report_text, same_exam, liver_confirmed,
                           deidentified_confirmed, patient_id)
     snapshot = RequestSnapshot.of(request)
     queue = getattr(request.app.state, "analysis", None)
-    if queue is not None and "respond-async" in request.headers.get("prefer", "").lower():
-        if queue.full():
+    if queue is not None and queue.enabled and "respond-async" in request.headers.get("prefer", "").lower():
+        if not queue.reserve():
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, BUSY, headers={"Retry-After": "10"})
-        job = queue.new_job(db, actor.user_id)
+        try:
+            job = queue.new_job(db, actor.user_id)
 
-        def work(job_db):
-            def done(row):
-                found = job_db.get(AnalysisJob, job.id)
-                found.case_id, found.status = row.id, analysis.DONE
-            return analyse_and_save(job_db, actor, snapshot, models, settings, correlation_id, upload,
-                                    before_commit=done).id
+            def work(job_db):
+                def done(row):
+                    found = job_db.get(AnalysisJob, job.id)
+                    found.case_id, found.status = row.id, analysis.DONE
+                return analyse_and_save(job_db, actor, snapshot, models, settings, correlation_id, upload,
+                                        before_commit=done).id
 
-        queue.submit(job.id, work)
+            queue.submit(job.id, work)
+        except BaseException:
+            queue.release()  # no job runs in this place: give it back
+            raise
         return JSONResponse(job_out(job).model_dump(mode="json"), status_code=status.HTTP_202_ACCEPTED,
                             headers={"Location": f"/api/cases/jobs/{job.id}", "Preference-Applied": "respond-async"})
     return case_out(analyse_and_save(db, actor, snapshot, models, settings, correlation_id, upload))

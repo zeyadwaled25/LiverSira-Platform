@@ -307,7 +307,8 @@ the upload is checked:
    415, 422 (the confirmations, the image checks, the report length).
 2. Otherwise `202 Accepted` with the job (`status: pending`), `Location: /api/cases/jobs/<id>` and
    `Preference-Applied: respond-async`. 503 with `Retry-After: 10` when `LIVERSIRA_ANALYSIS_QUEUE`
-   jobs are already waiting.
+   jobs are already waiting. With `LIVERSIRA_ANALYSIS_QUEUE=0` the header is ignored: `201` with the
+   case, analysed in the request, as without it.
 3. A worker thread in the same process runs the same code as the synchronous request: the same
    models, the same case, the same inference records and the same audit entries, with the request's
    correlation ID and client address. The case and the job's `done` are saved in one transaction.
