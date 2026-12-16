@@ -6,15 +6,20 @@ signed-in user's history with its image, so it can be reviewed again; deleting i
 
 import hashlib
 import logging
+from dataclasses import dataclass
+from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 
+from pydantic import BaseModel, Field
+
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile, status
+from fastapi.responses import JSONResponse
 from sqlalchemy import case as sa_case
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import joinedload, load_only
 
-from liversira_api import audit
+from liversira_api import analysis, audit
 
 from liversira_api.ai.adapter import ModelUnavailable, cv_record, nlp_record
 from liversira_api.cases import build_case, review_priority
@@ -22,7 +27,7 @@ from liversira_api.deidentify import DEIDENTIFY_VERSION, deidentify
 from liversira_api.deps import ActorDep, CorrelationDep, DbDep, ModelsDep, SettingsDep
 from liversira_api.inferences import add_inference
 from liversira_api.identity.patients import accessible_patients, care_access_for, doctor_link, view_access_for
-from liversira_api.models import Case, PatientProfile, User
+from liversira_api.models import AnalysisJob, Case, PatientProfile, User
 from liversira_api.policies import Actor, forbidden, not_found, require
 from liversira_api.policies.patients import has_care_access, shares_history
 from liversira_api.policies.cases import (
@@ -51,6 +56,7 @@ ATTESTATION = "synthetic_or_deidentified:v1"  # the uploader ticked it (API clie
 # Says what was done, and only that: the report went through the rules and the image's metadata was
 # stripped. It does NOT say the image is de-identified (text burned into the pixels is not checked).
 AUTO_ATTESTATION = "report_rules_only:" + DEIDENTIFY_VERSION
+BUSY = "Many cases are being analysed right now. Try again in a few seconds."
 LIVER_REFUSED = "The image was marked as not showing the liver (liver_confirmed=false): it is not analysed."
 
 
@@ -79,9 +85,29 @@ def validation_record(checks: dict, liver_confirmed: bool, liver_check: str = "a
             "checks": [{k: c[k] for k in ("id", "status", "heuristic", "value")} for c in checks["checks"]]}
 
 
+class JobOut(BaseModel):
+    id: str
+    status: Literal["pending", "done", "failed"]
+    case_id: int | None = Field(None, description="The case, once done")
+    error_status: int | None = Field(None, description="When failed: the status the synchronous request would "
+                                                       "have answered (503 model unavailable, 500...)")
+    error_detail: str | None = None
+    created_at: datetime
+    finished_at: datetime | None = None
+
+
+def job_out(job: AnalysisJob) -> JobOut:
+    return JobOut(id=job.id, status=job.status, case_id=job.case_id, error_status=job.error_status,
+                  error_detail=job.error_detail, created_at=analysis.aware(job.created_at),
+                  finished_at=analysis.aware(job.finished_at))
+
+
 @router.post("", response_model=CaseOut, status_code=status.HTTP_201_CREATED,
-             responses={413: {"description": "File too large"}, 415: {"description": "Not a JPG or PNG image"},
-                        503: {"description": "The image model is missing on the server"}})
+             responses={202: {"model": JobOut, "description": "With Prefer: respond-async: the case is being "
+                                                               "analysed; poll the job (Location)"},
+                        413: {"description": "File too large"}, 415: {"description": "Not a JPG or PNG image"},
+                        503: {"description": "The image model is missing on the server, or (async) the "
+                                             "analysis queue is full"}})
 def create_case(actor: ActorDep, request: Request, db: DbDep, models: ModelsDep, settings: SettingsDep,
                 correlation_id: CorrelationDep,
                 image: Annotated[UploadFile, File(description="One B-mode liver ultrasound image (JPG or PNG)")],
@@ -107,7 +133,69 @@ def create_case(actor: ActorDep, request: Request, db: DbDep, models: ModelsDep,
     the image and report results are not compared. If only the report reader is missing, the case is
     still analysed and its report part says so (status ``unavailable``). Each model run is stored as
     an immutable inference record with its provenance (``inferences``). Doctors only; the case is the
-    doctor's PRIVATE research case."""
+    doctor's PRIVATE research case.
+
+    With the header ``Prefer: respond-async`` (the web app) the checks above still run first, then the
+    answer is ``202`` with a job at once, and the models run in a background worker
+    (``liversira_api.analysis``): poll ``GET /api/cases/jobs/{id}``. The case, its inference records
+    and its audit events are the same either way."""
+    upload = prepare_case(actor, request, db, settings, image, report_text, same_exam, liver_confirmed,
+                          deidentified_confirmed, patient_id)
+    snapshot = RequestSnapshot.of(request)
+    queue = getattr(request.app.state, "analysis", None)
+    if queue is not None and "respond-async" in request.headers.get("prefer", "").lower():
+        if queue.full():
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, BUSY, headers={"Retry-After": "10"})
+        job = queue.new_job(db, actor.user_id)
+
+        def work(job_db):
+            def done(row):
+                found = job_db.get(AnalysisJob, job.id)
+                found.case_id, found.status = row.id, analysis.DONE
+            return analyse_and_save(job_db, actor, snapshot, models, settings, correlation_id, upload,
+                                    before_commit=done).id
+
+        queue.submit(job.id, work)
+        return JSONResponse(job_out(job).model_dump(mode="json"), status_code=status.HTTP_202_ACCEPTED,
+                            headers={"Location": f"/api/cases/jobs/{job.id}", "Preference-Applied": "respond-async"})
+    return case_out(analyse_and_save(db, actor, snapshot, models, settings, correlation_id, upload))
+
+
+@dataclass
+class RequestSnapshot:
+    """What the audit trail reads from a request, kept for a worker that runs after the answer was sent."""
+
+    app: object
+    client: object
+    state: object
+
+    @classmethod
+    def of(cls, request: Request) -> "RequestSnapshot":
+        return cls(app=request.app, client=request.client,
+                   state=SimpleNamespace(correlation_id=getattr(request.state, "correlation_id", None)))
+
+
+@dataclass
+class CaseUpload:
+    """An upload that passed every check before the models: what ``analyse_and_save`` needs."""
+
+    data: bytes
+    picture: object  # PIL image, as the model reads it
+    checks: dict
+    name: str
+    report_text: str | None
+    removed: dict
+    same_exam: bool
+    liver_confirmed: bool | None
+    deidentified_confirmed: bool | None
+    patient_id: int | None
+    care_link_id: int | None
+
+
+def prepare_case(actor, request, db, settings, image, report_text, same_exam, liver_confirmed,
+                 deidentified_confirmed, patient_id) -> CaseUpload:
+    """Everything before the models: role, file, image checks, organ, care access, report length and
+    de-identification. Any refusal here is the request's own answer, in both modes."""
     require(can_create_research_case(actor), forbidden(DOCTORS_ONLY))
     data = read_upload(image, settings.max_upload_mb)
     picture = read_image(data, set(CASE_FORMATS), WRONG_FILE)
@@ -135,6 +223,18 @@ def create_case(actor: ActorDep, request: Request, db: DbDep, models: ModelsDep,
     if report_text is not None:
         # Before any model reads it and before it is stored: the identifiers never reach either.
         report_text, removed = deidentify(report_text)
+    return CaseUpload(data=data, picture=picture, checks=checks, name=(image.filename or "image")[:255],
+                      report_text=report_text, removed=removed, same_exam=same_exam, liver_confirmed=liver_confirmed,
+                      deidentified_confirmed=deidentified_confirmed, patient_id=patient_id,
+                      care_link_id=link.id if link is not None else None)
+
+
+def analyse_and_save(db, actor, request, models, settings, correlation_id, upload: CaseUpload,
+                     before_commit=None) -> Case:
+    """The models, then the case with its image, inference records and ``case.create`` audit event, in
+    one commit (``before_commit`` adds to it). The same code in the request and in the worker."""
+    data, picture, checks, report_text = upload.data, upload.picture, upload.checks, upload.report_text
+    same_exam, liver_confirmed, removed = upload.same_exam, upload.liver_confirmed, upload.removed
     try:
         with model_span(request.app, "cv") as outcome:
             image_result = models.predict_image(picture)
@@ -161,7 +261,7 @@ def create_case(actor: ActorDep, request: Request, db: DbDep, models: ModelsDep,
             log.error("the report reader failed on a report (%s)", type(exc).__name__)
             report_error = REPORT_FAILED
             report_error_kind = "failed"
-    name = (image.filename or "image")[:255]
+    name = upload.name
     content = build_case(image_result, name, report_text, report_result, same_exam, report_error)
     content["deidentification"] = {"version": DEIDENTIFY_VERSION, "removed": removed,
                                    "image_metadata_stripped": True,
@@ -182,12 +282,12 @@ def create_case(actor: ActorDep, request: Request, db: DbDep, models: ModelsDep,
         report_status=content["report"]["status"] if content["report"] else None,
         flag_count=len(content["flags"]), flag_fields=sorted({f["field_name"] for f in content["flags"]}),
         review_priority=review_priority(content), content=content, liver_confirmed=True,
-        data_attestation=ATTESTATION if deidentified_confirmed else AUTO_ATTESTATION, created_at=now,
+        data_attestation=ATTESTATION if upload.deidentified_confirmed else AUTO_ATTESTATION, created_at=now,
         expires_at=expiry_for(now, settings.demo_retention_days),
     )
-    if link is not None:
+    if upload.care_link_id is not None:
         # A patient's examination: seen by the care team, never deleted by the demo retention (D-08).
-        row.patient_id, row.care_link_id = patient_id, link.id
+        row.patient_id, row.care_link_id = upload.patient_id, upload.care_link_id
         row.case_type, row.visibility_state, row.expires_at = "patient", "CARE_TEAM", None
     # The stored copy has no metadata (EXIF, text chunks); the model read the upload itself (F-04).
     stored, width, height = strip_metadata(picture)
@@ -202,9 +302,23 @@ def create_case(actor: ActorDep, request: Request, db: DbDep, models: ModelsDep,
     audit.record(db, "case.create", actor=actor, target_type="case", target_id=row.id, request=request,
                  details={"inferences": [i.id for i in row.inferences], "image_status": row.image_status,
                           "report_status": row.report_status, "patient_id": row.patient_id})
+    if before_commit is not None:
+        before_commit(row)
     db.commit()
     db.refresh(row)
-    return case_out(row)
+    return row
+
+
+@router.get("/jobs/{job_id}", response_model=JobOut)
+def get_job(job_id: str, actor: ActorDep, db: DbDep, settings: SettingsDep) -> JobOut:
+    """A background analysis (``POST /api/cases`` with ``Prefer: respond-async``): pending, done with its
+    ``case_id``, or failed with the status and message the request would have answered. Only for the
+    doctor who uploaded it (404 for anyone else)."""
+    job = db.get(AnalysisJob, job_id[:32])
+    require(job is not None and job.user_id == actor.user_id, not_found("Analysis not found"))
+    if analysis.expire_if_stale(job, settings.analysis_timeout_seconds):
+        db.commit()
+    return job_out(job)
 
 
 @router.get("", response_model=CasePage)

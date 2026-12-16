@@ -75,6 +75,11 @@ class Settings:
     tracing_enabled: bool = False
     tracing_exporter: str = "otlp"  # otlp or console
     tracing_sample_ratio: float = 0.1
+    # Background case analysis (analysis.py): worker threads, uploads that may wait, and when a job
+    # still pending is given up (its process restarted).
+    analysis_workers: int = 1
+    analysis_queue: int = 8
+    analysis_timeout_seconds: int = 600
 
     def __post_init__(self) -> None:
         if self.phase2_registry is None:
@@ -137,6 +142,10 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         tracing_exporter=(env.get("LIVERSIRA_TRACING_EXPORTER") or defaults.tracing_exporter).strip().lower(),
         tracing_sample_ratio=min(max(float(env.get("LIVERSIRA_TRACING_SAMPLE_RATIO") or
                                            defaults.tracing_sample_ratio), 0.0), 1.0),
+        analysis_workers=int(env.get("LIVERSIRA_ANALYSIS_WORKERS") or defaults.analysis_workers),
+        analysis_queue=int(env.get("LIVERSIRA_ANALYSIS_QUEUE") or defaults.analysis_queue),
+        analysis_timeout_seconds=int(env.get("LIVERSIRA_ANALYSIS_TIMEOUT_SECONDS") or
+                                     defaults.analysis_timeout_seconds),
     )
 
 

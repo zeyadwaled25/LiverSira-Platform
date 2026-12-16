@@ -177,6 +177,15 @@ Migrations added by the audit plan (all additive, each with a working downgrade)
 verification, `0006` patients, consent and CareLink, `0007` clinical reviews, decisions and patient
 reports. Take a Neon branch before deploying them (see *Changing the schema*).
 
+Migrations added by the performance checklist (additive, with a working downgrade): `0011`
+composite indexes for the case and patient lists, `0012` the `analysis_jobs` table for background
+case analysis (no patient data: ids, status, times and an error text; finished jobs are deleted
+after a day). Background analysis runs in a thread of the API process, so no worker service is
+needed; a job that was running when the process stopped is reported as failed after
+`LIVERSIRA_ANALYSIS_TIMEOUT_SECONDS` and the app asks for a new upload. With several instances
+behind a load balancer each runs its own jobs, and any instance can answer the poll (the job is
+in the database).
+
 ## Research-demo data protection
 
 The public demo has open sign-up, so its data rules are enforced by the server, not by a hint:

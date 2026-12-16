@@ -5,6 +5,7 @@ const TOKEN_KEY = "liversira.token";
 
 export * from "./apiTypes";
 import type {
+  AnalysisJob,
   AuthConfig,
   CareLink,
   Case,
@@ -152,6 +153,32 @@ export function googleStartUrl(params: {
   return `${BASE}/api/auth/google/start?${query}`;
 }
 
+/** Waits between two looks at a background analysis (a case takes a few seconds): about half a second at
+ * first, then every second. Each look is a small GET (a few ms on the server). */
+export const POLL_MS = [300, 500, 500, 750, 750, 1000];
+
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new DOMException("Aborted", "AbortError"));
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener("abort", () => {
+      clearTimeout(timer);
+      reject(new DOMException("Aborted", "AbortError"));
+    });
+  });
+}
+
+/** Poll a background analysis until it ends: the new case's id, or the error the upload would have had. */
+async function waitForAnalysis(job: AnalysisJob, signal?: AbortSignal): Promise<{ id: number }> {
+  for (let i = 0; job.status === "pending"; i++) {
+    await pause(POLL_MS[Math.min(i, POLL_MS.length - 1)], signal);
+    job = await request<AnalysisJob>(`/api/cases/jobs/${job.id}`, { signal });
+  }
+  if (job.status === "failed" || job.case_id === null)
+    throw new ApiError(job.error_status ?? 500, job.error_detail ?? errorMessage(job.error_status ?? 500, null));
+  return { id: job.case_id };
+}
+
 /** True when the API is on another origin than the web app (VITE_API_URL). */
 export const apiElsewhere = BASE !== "";
 
@@ -199,13 +226,29 @@ export const api = {
     });
   },
   /** The organ check and the de-identification are automatic on the server: nothing to tick. */
-  createCase: (image: File, reportText: string, sameExam: boolean, patientId: number | null = null) => {
+  /** Upload a case. The server checks it at once, then analyses it in the background (202 and a job,
+   * polled here); an older server answers with the case itself (201). Resolves with the case's id. */
+  createCase: async (
+    image: File,
+    reportText: string,
+    sameExam: boolean,
+    patientId: number | null = null,
+    signal?: AbortSignal,
+  ): Promise<{ id: number }> => {
     const form = new FormData();
     form.append("image", image);
     if (reportText.trim()) form.append("report_text", reportText);
     form.append("same_exam", String(sameExam && reportText.trim().length > 0));
     if (patientId !== null) form.append("patient_id", String(patientId));
-    return request<Case>("/api/cases", { method: "POST", body: form });
+    const response = await send("/api/cases", {
+      method: "POST",
+      body: form,
+      headers: { Prefer: "respond-async" },
+      signal,
+    });
+    const body = (await response.json()) as Case | AnalysisJob;
+    if (response.status !== 202) return body as Case;
+    return waitForAnalysis(body as AnalysisJob, signal);
   },
   cases: (params: {
     flagged?: boolean;

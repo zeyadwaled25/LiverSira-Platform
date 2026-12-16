@@ -14,6 +14,7 @@ from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
+from liversira_api.analysis import AnalysisQueue
 from liversira_api.config import Settings, get_settings
 from liversira_api.db import Database
 from liversira_api.latency import LatencyMiddleware, LatencyWindow
@@ -64,6 +65,7 @@ def create_app(settings: Settings | None = None, models: Models | None = None) -
         yield
         if worker:
             worker.stop()
+        app.state.analysis.shutdown()
         shutdown_tracing(app)
 
     docs = settings.show_docs  # off in production unless LIVERSIRA_DOCS_ENABLED (audit F-19)
@@ -90,8 +92,8 @@ def create_app(settings: Settings | None = None, models: Models | None = None) -
     app.add_middleware(BrotliMiddleware, quality=4, minimum_size=COMPRESS_MIN_BYTES, gzip_fallback=True,
                        excluded_handlers=list(NOT_COMPRESSED))
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=False,
-                       allow_methods=["GET", "POST", "DELETE"], allow_headers=["Authorization", "Content-Type"],
-                       expose_headers=["WWW-Authenticate"])
+                       allow_methods=["GET", "POST", "DELETE"], allow_headers=["Authorization", "Content-Type", "Prefer"],
+                       expose_headers=["WWW-Authenticate", "Location", "Preference-Applied"])
 
     @app.middleware("http")
     async def correlation_id(request: Request, call_next):
@@ -116,6 +118,9 @@ def create_app(settings: Settings | None = None, models: Models | None = None) -
     app.state.latency = LatencyWindow(settings.latency_window) if settings.latency_window > 0 else None
     if app.state.latency is not None:
         app.add_middleware(LatencyMiddleware, window=app.state.latency)
+    # Background case analysis (POST /api/cases with Prefer: respond-async): worker threads in this process.
+    app.state.analysis = AnalysisQueue(app.state.database, settings.analysis_workers, settings.analysis_queue,
+                                       app.state.latency)
     # Off by default (LIVERSIRA_TRACING): then the OpenTelemetry SDK is not even imported.
     setup_tracing(app, app.state.database.engine, settings)
 

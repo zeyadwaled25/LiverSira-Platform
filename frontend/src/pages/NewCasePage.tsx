@@ -47,6 +47,13 @@ export default function NewCasePage() {
       .catch(() => setPatients([]));
   }, [canUsePatients]);
   const closeCamera = useCallback(() => setCameraOpen(false), []);
+  // Aborted when the page goes away: stops waiting for a background analysis (the case is still saved).
+  const leaving = useRef(new AbortController());
+  useEffect(() => {
+    const controller = new AbortController();
+    leaving.current = controller;
+    return () => controller.abort();
+  }, []);
   const imageInput = useRef<HTMLInputElement>(null);
   const cameraInput = useRef<HTMLInputElement>(null);
   const textInput = useRef<HTMLInputElement>(null);
@@ -146,12 +153,15 @@ export default function NewCasePage() {
     if (!draft.file || !canAnalyse) return;
     setPhase({ kind: "loading" });
     try {
-      const created = await api.createCase(draft.file, draft.report, draft.sameExam, patientId);
+      // The server answers at once and analyses in the background: this waits for it (the skeleton
+      // below stays up), and stops waiting if the doctor leaves the page.
+      const created = await api.createCase(draft.file, draft.report, draft.sameExam, patientId, leaving.current.signal);
       // The case is saved: the next New case starts empty. "Try again" and "Add a report" on Case
       // review refill the form from the saved case.
       clear();
       navigate(`/cases/${created.id}`);
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
       if (err instanceof ApiError && (err.status === 415 || err.status === 422)) {
         setFileError(err.status === 415 ? t("new.wrongFile") : err.message);
         setPhase({ kind: "edit" });

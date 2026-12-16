@@ -519,3 +519,25 @@ class LabResult(Base):
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     removed_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     removed_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+
+class AnalysisJob(Base):
+    """One case analysis run in the background (``POST /api/cases`` with ``Prefer: respond-async``).
+
+    The upload waits in memory in the API process; this row only says how it went, for the app that
+    polls ``GET /api/cases/jobs/{id}``: pending, then done (with the case it made) or failed (with the
+    same status and message the synchronous request would have answered). No image, report or result
+    is stored here. Kept one day after it finishes.
+    """
+
+    __tablename__ = "analysis_jobs"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # random, not guessable
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(16))  # pending, done, failed
+    case_id: Mapped[int | None] = mapped_column(ForeignKey("cases.id", ondelete="SET NULL"), nullable=True)
+    error_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error_detail: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

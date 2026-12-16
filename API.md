@@ -51,6 +51,9 @@ checkpoint (see the NLP section of the LiverSira-AI README).
 | `LIVERSIRA_PHASE2_REGISTRY` | on in `development`, **off in `production`** | Patients, patient sign-up, doctor-patient links, consent and patient reports. Off: every route answers 404 and the web app hides them. A demo deployment turns it on explicitly with `true`. Test patients only: PENDING_APPROVAL for real use |
 | `LIVERSIRA_FORWARDED_ALLOW_IPS` | `*` | Container and Space only: the proxy addresses whose `X-Forwarded-For` is trusted (audit F-21). Set it where the proxy's address is known |
 | `LIVERSIRA_LATENCY_WINDOW` | `1000` | Response times on the admin's monitoring page: the newest N requests per route are kept in memory for p50/p95/p99. `0` turns the timing off |
+| `LIVERSIRA_ANALYSIS_WORKERS` | `1` | Cases analysed at the same time in the background (`Prefer: respond-async`, below). Each worker runs both models, so raise it only with spare CPU and memory |
+| `LIVERSIRA_ANALYSIS_QUEUE` | `8` | Background analyses waiting for a worker, per process. Above it `POST /api/cases` answers 503 with `Retry-After: 10`; `0` turns background analysis off (every upload waits for its result, as before) |
+| `LIVERSIRA_ANALYSIS_TIMEOUT_SECONDS` | `600` | A job still pending after this long (the server restarted while it ran) is reported as failed, 503, so the app can ask for a new upload |
 | `LIVERSIRA_TRACING` | `false` | OpenTelemetry traces (request, SQL statement and model spans) with no patient data: see [DEPLOY.md](DEPLOY.md#tracing-optional). Off: the SDK is not even loaded |
 | `LIVERSIRA_TRACING_EXPORTER` | `otlp` | `otlp` (to `OTEL_EXPORTER_OTLP_ENDPOINT`, with `OTEL_EXPORTER_OTLP_HEADERS`) or `console` (the server log) |
 | `LIVERSIRA_TRACING_SAMPLE_RATIO` | `0.1` | Share of traces kept, 0 to 1 |
@@ -109,6 +112,7 @@ routes need `Authorization: Bearer <token>`, and each user sees only their own c
 | DELETE | `/api/auth/me` | `{password}` → 204. Deletes the account with all its cases, images, reports, records and predictions. 401 on a wrong password |
 | GET | `/api/models` | The two models, whether each is loaded or unavailable, and their versions (`version`, `version_label`, `release` for the report model, `validation_status`), read from the AI package's frozen files. The reason a model is unavailable is only in the server log |
 | POST | `/api/cases` | Multipart `image` (JPG or PNG), `liver_confirmed` (must be `true`: no model checks the organ, 422 otherwise), `deidentified_confirmed` (must be `true`: the data is synthetic or de-identified, recorded as `data_attestation`), optional `report_text`, `same_exam` (bool). Runs both models, builds the Case review content and saves the case with its image and one immutable inference record per model run (`inferences`). 413 too large, 415 not a JPG/PNG, 503 image model missing. A missing report model does not fail the case: its `report.status` is `unavailable` |
+| GET | `/api/cases/jobs/{job_id}` | A background analysis (see [Background analysis](#background-analysis)): `{id, status: pending\|done\|failed, case_id, error_status, error_detail, created_at, finished_at}`. Only the user who uploaded the case; 404 for anyone else |
 | GET | `/api/cases/{id}/inferences` | The case's inference records with their provenance: artifact checksums, calibration and preprocessing versions, the pipeline's own `versions`, the liver-text filter the Platform ran (`upstream_preprocessing`), the input's SHA-256 and checks, the runtime (torch, device), the AI commit and the request's correlation ID |
 | POST | `/api/cases/validate` | Multipart `image`. Checks the image before analysis and stores nothing (see *Image checks*) |
 | GET | `/api/cases` | The user's cases, newest first, or with `sort=priority` in the review order (below): `flagged` (true: a review flag, or a count above 0 from C3 with no flag; false: neither), `review` (`pending`: waiting for review, as the dashboard counts it; `done`: reviewed), `days` (the last N days), `patient_id` (a linked patient's whole history, including cases other linked doctors filed, when the consent is v2 or later), `q` (image file name), `limit`, `offset`. Each case has `review_priority` |
@@ -285,6 +289,30 @@ nothing the models did not say, except the image-report cross-check:
   `count_abstained`, `unquantified_count_from_c3`, `empty_liver_text`, `truncated_input`), each
   linked to its field. Only when `same_exam` is true and the image was classified: a flag when the
   report says there is no lesion, and a note when it does not mention one.
+
+## Background analysis
+
+`POST /api/cases` runs both models before it answers, which takes seconds. A client that sends
+`Prefer: respond-async` ([RFC 7240](https://www.rfc-editor.org/rfc/rfc7240)) gets an answer as soon as
+the upload is checked:
+
+1. Everything that can be refused without the models is still answered at once, as before: 401, 413,
+   415, 422 (the confirmations, the image checks, the report length).
+2. Otherwise `202 Accepted` with the job (`status: pending`), `Location: /api/cases/jobs/<id>` and
+   `Preference-Applied: respond-async`. 503 with `Retry-After: 10` when `LIVERSIRA_ANALYSIS_QUEUE`
+   jobs are already waiting.
+3. A worker thread in the same process runs the same code as the synchronous request: the same
+   models, the same case, the same inference records and the same audit entries, with the request's
+   correlation ID and client address. The case and the job's `done` are saved in one transaction.
+4. The client polls `GET /api/cases/jobs/<id>` until `done` (then reads `GET /api/cases/<case_id>`)
+   or `failed`: `error_status` and `error_detail` are what the synchronous request would have
+   answered (for example 503 when the image model is missing). An unexpected error is `500` with
+   `Internal server error`; its type is in the server log, never its message.
+
+Without the header nothing changes: `201` with the case. The web app sends it; the phone app does
+not yet, so the versions already installed keep working. A job keeps no patient data (ids, status,
+times and the error's text only) and is deleted a day after it finished, or with the account. The
+worker's time per case is on the monitoring page as `POST /api/cases (background analysis)`.
 
 ## Image checks
 

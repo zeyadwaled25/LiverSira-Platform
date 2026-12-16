@@ -12,6 +12,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy import delete as sa_delete
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
@@ -20,7 +21,7 @@ from liversira_api.deps import ActorDep, DbDep, SettingsDep, UserDep
 from liversira_api.identity import actor_of
 from liversira_api.identity import google
 from liversira_api.identity.patients import new_public_ref
-from liversira_api.models import Case, LabResult, MedicalHistoryEntry, PatientProfile, Prediction, User
+from liversira_api.models import AnalysisJob, Case, LabResult, MedicalHistoryEntry, PatientProfile, Prediction, User
 from liversira_api.policies import ACTIVE, DOCTOR, PATIENT, SYSTEM_ADMIN
 from liversira_api.policies.capabilities import capabilities, feature_flags
 from liversira_api.schemas import (AuthConfigOut, DeleteAccountRequest, GoogleExchangeRequest, LoginRequest, MeOut,
@@ -439,6 +440,8 @@ def delete_me(body: DeleteAccountRequest, user: UserDep, request: Request, db: D
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, wrong)
     audit.record(db, "account.delete", actor=user, target_type="user", target_id=user.id, request=request,
                  details={"cases": len(user.cases)})
+    # Background analysis jobs (status rows only). PostgreSQL would cascade; SQLite does not enforce it.
+    db.execute(sa_delete(AnalysisJob).where(AnalysisJob.user_id == user.id))
     db.delete(user)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

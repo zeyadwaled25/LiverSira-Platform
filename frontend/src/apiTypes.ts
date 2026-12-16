@@ -593,6 +593,18 @@ export interface PatientSummary {
   attention: AttentionPoint[];
 }
 
+/** A case analysed in the background: POST /api/cases with Prefer: respond-async, then
+ * GET /api/cases/jobs/{id} until it is done (with the case) or failed (with the request's error). */
+export interface AnalysisJob {
+  id: string;
+  status: "pending" | "done" | "failed";
+  case_id: number | null;
+  error_status: number | null;
+  error_detail: string | null;
+  created_at: string;
+  finished_at: string | null;
+}
+
 /** GET /api/admin/monitoring: counts and rates only, never a report, image, case or patient. */
 export interface MonitoringMeasure {
   measure: string;
