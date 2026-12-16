@@ -4,7 +4,9 @@ This is what the web app's New case and Case review screens use. Each case is sa
 signed-in user's history with its image, so it can be reviewed again; deleting it deletes both.
 """
 
+import base64
 import hashlib
+import json
 import logging
 from dataclasses import dataclass
 from types import SimpleNamespace
@@ -16,7 +18,7 @@ from pydantic import BaseModel, Field
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import case as sa_case
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select, tuple_
 from sqlalchemy.orm import joinedload, load_only
 
 from liversira_api import analysis, audit
@@ -336,7 +338,11 @@ def list_cases(actor: ActorDep, db: DbDep,
                    description="newest first, or the review order: critical flags, review flags, counts above 0 "
                                "from C3, then the rest (newest first within each)")] = "newest",
                limit: Annotated[int, Query(ge=1, le=100)] = 20,
-               offset: Annotated[int, Query(ge=0)] = 0) -> CasePage:
+               offset: Annotated[int, Query(ge=0)] = 0,
+               cursor: Annotated[str | None, Query(max_length=200, description=(
+                   "Continue after a page: its next_cursor. Keeps its place when cases are added or deleted "
+                   "meanwhile, and costs the same on every page. Use with the same filters and sort; offset "
+                   "must be 0"))] = None) -> CasePage:
     """The signed-in doctor's cases, newest first: research cases, and patients' cases while the care
     link and consent are open. With ``patient_id`` of a patient the doctor may open: that patient's whole
     history, including cases other linked doctors filed (``doctor_user_id`` says whose)."""
@@ -362,9 +368,58 @@ def list_cases(actor: ActorDep, db: DbDep,
     total = db.scalar(select(func.count()).select_from(Case).where(*where))
     order = (*priority_order(), Case.created_at.desc(), Case.id.desc()) if sort == "priority" else (
         Case.created_at.desc(), Case.id.desc())
-    rows = db.scalars(select(Case).where(*where).order_by(*order).limit(limit).offset(offset)
-                      .options(*summary_only())).all()
-    return CasePage(items=rows, total=total, limit=limit, offset=offset)
+    page = where
+    if cursor is not None:
+        require(offset == 0, HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Use cursor or offset, not both"))
+        page = [*where, after(sort, read_cursor(cursor, sort))]
+    rows = db.scalars(select(Case).where(*page).order_by(*order).limit(limit + 1).offset(offset)
+                      .options(*summary_only())).all()  # one more row: is there a next page?
+    items = rows[:limit]
+    return CasePage(items=items, total=total, limit=limit, offset=offset,
+                    next_cursor=make_cursor(sort, items[-1]) if len(rows) > limit else None)
+
+
+# Cursor pagination (keyset): the cursor is the sort key of the page's last case, and the next page is the
+# cases after it in the same order. It is a position, not a permission: the filters above still decide
+# which cases may be listed, so an edited cursor only moves the start. Offset pagination keeps working.
+def sort_key(sort: str) -> list[tuple]:
+    """(column, descending) in the list's order. The review order sorts by bucket then priority, which is
+    the same order as the priority with "none" counted as 4."""
+    key = [(Case.created_at, True), (Case.id, True)]
+    return [(func.coalesce(Case.review_priority, 4), False), *key] if sort == "priority" else key
+
+
+def make_cursor(sort: str, row: Case) -> str:
+    values = [row.created_at.isoformat(), row.id]
+    if sort == "priority":
+        values.insert(0, row.review_priority or 4)
+    return base64.urlsafe_b64encode(json.dumps([sort, *values]).encode()).decode().rstrip("=")
+
+
+def read_cursor(cursor: str, sort: str) -> list:
+    bad = HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Not a cursor of this list: start again without it")
+    try:
+        values = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+        require(isinstance(values, list) and values[:1] == [sort] and len(values) == len(sort_key(sort)) + 1, bad)
+        *first, created, case_id = values[1:]
+        require(all(isinstance(v, int) for v in (*first, case_id)), bad)
+        return [*first, datetime.fromisoformat(created), case_id]
+    except (ValueError, TypeError):
+        raise bad from None
+
+
+def after(sort: str, values: list):
+    """Rows after ``values`` in the list's order. Newest first: (created_at, id) < (t, i), a row-value
+    comparison the (user_id, created_at DESC, id DESC) index answers directly. The review order mixes
+    directions, so it is written out: (a, b, c) after (x, y, z) column by column."""
+    if sort == "newest":
+        return tuple_(Case.created_at, Case.id) < tuple_(*values)
+    key = sort_key(sort)
+    options = []
+    for i, (column, descending) in enumerate(key):
+        same = [k[0] == v for k, v in zip(key[:i], values[:i])]
+        options.append(and_(*same, column < values[i] if descending else column > values[i]))
+    return or_(*options)
 
 
 # What ``CaseSummary`` reads. The lists load these columns only: not ``content`` (the whole review, a

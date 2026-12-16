@@ -95,7 +95,7 @@ class FakeModels:
 
 
 def client_for(models=None, **overrides):
-    settings = Settings(database_url="sqlite://", jwt_secret=SECRET, max_upload_mb=2, **overrides)
+    settings = Settings(**{"database_url": "sqlite://", "jwt_secret": SECRET, "max_upload_mb": 2, **overrides})
     client = TestClient(create_app(settings, models or FakeModels()))
     r = client.post("/api/auth/register", json={"email": "dana@example.com", "full_name": "Dana",
                                                 "password": "secret123"})

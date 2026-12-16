@@ -231,6 +231,8 @@ export interface CasePage {
   total: number;
   limit: number;
   offset: number;
+  /** Pass as `cursor` for the next page (newer servers); null on the last page. */
+  next_cursor?: string | null;
 }
 
 export interface ModelInfo {

@@ -269,3 +269,5 @@ class CasePage(BaseModel):
     total: int
     limit: int
     offset: int
+    # The position after the last item: pass it as ``cursor`` for the next page; null on the last page.
+    next_cursor: str | None = None

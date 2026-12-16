@@ -100,13 +100,19 @@ def seed(app, cases: int, doctors: int, others: int) -> dict:
     with app.state.database.engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
         conn.execute(text("VACUUM ANALYZE"))
     case_id = doctor.get("/api/cases?limit=1").json()["items"][0]["id"]
-    return {"doctor": doctor, "patient_id": patients[0], "case_id": case_id, "consent": CONSENT_VERSION}
+    # The cursors that start at the same places as offset=1000 and offset=4000.
+    cursors = {n: doctor.get(f"/api/cases?limit=20&offset={n - 20}").json()["next_cursor"] for n in (1000, 4000)}
+    return {"doctor": doctor, "patient_id": patients[0], "case_id": case_id, "consent": CONSENT_VERSION,
+            "cursors": cursors}
 
 
 def endpoints(s: dict) -> list[tuple[str, str]]:
     return [
         ("GET /api/cases?limit=20", "/api/cases?limit=20"),
         ("GET /api/cases?limit=20&offset=1000", "/api/cases?limit=20&offset=1000"),
+        ("GET /api/cases?limit=20&cursor (at 1000)", f"/api/cases?limit=20&cursor={s['cursors'][1000]}"),
+        ("GET /api/cases?limit=20&offset=4000", "/api/cases?limit=20&offset=4000"),
+        ("GET /api/cases?limit=20&cursor (at 4000)", f"/api/cases?limit=20&cursor={s['cursors'][4000]}"),
         ("GET /api/cases?review=pending&days=30", "/api/cases?review=pending&days=30&limit=20"),
         ("GET /api/cases?patient_id", f"/api/cases?patient_id={s['patient_id']}&limit=20"),
         ("GET /api/dashboard", "/api/dashboard"),
