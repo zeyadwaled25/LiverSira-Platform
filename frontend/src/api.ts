@@ -125,10 +125,29 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
   return response;
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function load<T>(path: string, init: RequestInit): Promise<T> {
   const response = await send(path, init);
   if (response.status === 204) return undefined as T;
   return (await response.json().catch(() => null)) as T;
+}
+
+/** GET requests on their way, by account and path. Two screens that ask for the same thing at the same
+ * time (or React running an effect twice) share one request. Only while it is on its way: nothing is
+ * kept once it has answered, so the next look always asks the server. */
+const inFlight = new Map<string, Promise<unknown>>();
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  // Changes (POST, PUT, DELETE) are never shared, and neither is a request its caller may cancel.
+  const shareable = (init.method ?? "GET").toUpperCase() === "GET" && !init.body && !init.signal;
+  if (!shareable) return load<T>(path, init);
+  const key = `${tokenStore.get() ?? ""} ${path}`;
+  let pending = inFlight.get(key);
+  if (!pending) {
+    pending = load<unknown>(path, init).finally(() => inFlight.delete(key));
+    inFlight.set(key, pending);
+  }
+  // Each caller gets its own copy, so one screen changing its data cannot change another's.
+  return structuredClone(await pending) as T;
 }
 
 function queryString(params: Record<string, string | number | boolean | undefined>): string {

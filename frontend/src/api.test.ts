@@ -81,3 +81,64 @@ test("leaving the page stops the polling", async () => {
   expect((await caught).name).toBe("AbortError");
   expect(fetch.mock.calls.length).toBe(before);
 });
+
+// Item 8: identical GET requests on their way at the same time share one request.
+describe("sharing GET requests", () => {
+  const cases = { items: [], total: 0, limit: 10, offset: 0 };
+
+  test("two identical GETs at once make one request, and each caller gets its own copy", async () => {
+    const fetch = vi.fn().mockImplementation(async () => reply(200, cases));
+    vi.stubGlobal("fetch", fetch);
+    const [a, b] = await Promise.all([api.cases({ limit: 10 }), api.cases({ limit: 10 })]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(a).toEqual(cases);
+    expect(b).toEqual(cases);
+    expect(a).not.toBe(b); // one screen changing its copy cannot change the other's
+  });
+
+  test("nothing is kept once the answer is in: the next GET asks the server again", async () => {
+    const fetch = vi.fn().mockImplementation(async () => reply(200, cases));
+    vi.stubGlobal("fetch", fetch);
+    await api.cases({ limit: 10 });
+    await api.cases({ limit: 10 });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  test("different paths and different accounts are not shared", async () => {
+    const fetch = vi.fn().mockImplementation(async () => reply(200, cases));
+    vi.stubGlobal("fetch", fetch);
+    const first = api.cases({ limit: 10 });
+    const other = api.cases({ limit: 20 });
+    tokenStore.set("another-token");
+    const otherAccount = api.cases({ limit: 10 });
+    await Promise.all([first, other, otherAccount]);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  test("changes are never shared", async () => {
+    const fetch = vi.fn().mockImplementation(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetch);
+    await Promise.all([api.logout(), api.logout(), api.removeCase(1), api.removeCase(1)]);
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
+  test("a request its caller can cancel is not shared", async () => {
+    const fetch = vi.fn().mockImplementation(async () => reply(200, cases));
+    vi.stubGlobal("fetch", fetch);
+    const signal = new AbortController().signal;
+    await Promise.all([api.cases({ limit: 10 }, signal), api.cases({ limit: 10 })]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  test("an error reaches every caller, and the next GET tries again", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(reply(500, { detail: "boom" }))
+      .mockResolvedValueOnce(reply(200, cases));
+    vi.stubGlobal("fetch", fetch);
+    const both = await Promise.allSettled([api.cases({ limit: 10 }), api.cases({ limit: 10 })]);
+    expect(both.map((r) => r.status)).toEqual(["rejected", "rejected"]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await expect(api.cases({ limit: 10 })).resolves.toEqual(cases);
+  });
+});
