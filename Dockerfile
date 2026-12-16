@@ -37,7 +37,8 @@ COPY --from=source /src/ml /app/ml
 RUN pip install ${TORCH_INDEX:+--extra-index-url "$TORCH_INDEX"} -e /app/ml
 COPY --from=source /src/backend /app/backend
 # tracing: OpenTelemetry, loaded only with LIVERSIRA_TRACING=true (backend/src/liversira_api/tracing.py)
-RUN pip install -e "/app/backend[postgres,tracing]"
+# redis: the shared cache, loaded only with REDIS_URL (cache.py)
+RUN pip install -e "/app/backend[postgres,tracing,redis]"
 COPY --from=web /web/dist /app/web
 COPY --from=phone /phone/dist /app/web/app
 COPY --from=source --chmod=755 /src/deploy/start.sh /app/start.sh

@@ -17,6 +17,7 @@ from sqlalchemy.orm import selectinload
 
 from liversira_api import audit, monitoring
 from liversira_api.ai import registry
+from liversira_api.cache import Cache
 from liversira_api.cases import REVIEW_PRIORITIES
 from liversira_api.deps import ActorDep, DbDep, SettingsDep
 from liversira_api.identity import actor_of
@@ -226,6 +227,18 @@ def model_monitoring(actor: ActorDep, db: DbDep, settings: SettingsDep, request:
     beside the AI's Validation baseline (``monitor_validation.json``). Aggregates only: no report text,
     no image, no case, patient or user id."""
     require(can_view_monitoring(actor), forbidden(ADMINS_ONLY))
+    # Aggregates only, the same for every admin: the optional cache may keep them (LIVERSIRA_CACHE or
+    # REDIS_URL); a new case or model run makes them stale (monitoring.invalidate_on_writes). Response
+    # times are per process and always live.
+    cache = getattr(request.app.state, "cache", None)
+    if cache is None:  # an app built without one (an empty MemoryCache is falsy: test for None)
+        cache = Cache()
+    data = cache.get_or_compute(monitoring.NAMESPACE, f"days={days}", settings.cache_ttl_seconds,
+                                lambda: _monitoring(db, settings, days).model_dump(mode="json"))
+    return MonitoringOut.model_validate({**data, "latency": _latency(request)})
+
+
+def _monitoring(db, settings, days: int | None) -> MonitoringOut:
     now = datetime.now(timezone.utc)
     where = [AIInference.created_at >= now - timedelta(days=days)] if days else []
     rows = db.execute(select(AIInference.kind, AIInference.status, AIInference.output, AIInference.model_version,
@@ -250,7 +263,7 @@ def model_monitoring(actor: ActorDep, db: DbDep, settings: SettingsDep, request:
     return MonitoringOut(
         generated_at=now, days=days, nlp=nlp, liver_filter=monitoring.liver_filter_summary(filter_runs),
         cv=monitoring.cv_summary((r.status, r.output, r.model_version) for r in rows if r.kind == "cv"),
-        review_order=review_order, latency=_latency(request))
+        review_order=review_order)
 
 
 def _latency(request: Request) -> LatencyOut | None:

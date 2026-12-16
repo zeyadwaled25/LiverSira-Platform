@@ -57,6 +57,10 @@ checkpoint (see the NLP section of the LiverSira-AI README).
 | `LIVERSIRA_TRACING` | `false` | OpenTelemetry traces (request, SQL statement and model spans) with no patient data: see [DEPLOY.md](DEPLOY.md#tracing-optional). Off: the SDK is not even loaded |
 | `LIVERSIRA_TRACING_EXPORTER` | `otlp` | `otlp` (to `OTEL_EXPORTER_OTLP_ENDPOINT`, with `OTEL_EXPORTER_OTLP_HEADERS`) or `console` (the server log) |
 | `LIVERSIRA_TRACING_SAMPLE_RATIO` | `0.1` | Share of traces kept, 0 to 1 |
+| `LIVERSIRA_CACHE` | `off` | `memory` keeps the admin's monitoring aggregates in this process for a short time ([DEPLOY.md](DEPLOY.md#cache-optional)). Nothing about a patient, a case or a user is ever cached |
+| `REDIS_URL` | unset | A Redis shared by several instances (`redis://host:6379/0`), for the cache; needs the `redis` extra. Unreachable at start: logged, and no cache |
+| `LIVERSIRA_CACHE_TTL_SECONDS` | `60` | How long a cached value is kept (each one 10 % more or less, so they do not all expire together) |
+| `LIVERSIRA_CACHE_MAX_ITEMS` | `256` | `memory` only: values kept, least recently used dropped first |
 | `LIVERSIRA_AI_COMMIT` | unset | The LiverSira-AI commit, recorded with each inference when `ml/` has neither `.git` nor an `AI_COMMIT` file |
 
 The web app reads `VITE_API_URL` at build time when the API is on another origin.

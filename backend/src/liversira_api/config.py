@@ -80,6 +80,12 @@ class Settings:
     analysis_workers: int = 1
     analysis_queue: int = 8
     analysis_timeout_seconds: int = 600
+    # Optional cache (cache.py), off by default: "memory" (this process) or REDIS_URL (shared). Only data
+    # with nothing about a patient or a user (the admin's monitoring aggregates).
+    cache_mode: str = "off"
+    redis_url: str = ""
+    cache_ttl_seconds: float = 60.0
+    cache_max_items: int = 256
 
     def __post_init__(self) -> None:
         if self.phase2_registry is None:
@@ -146,6 +152,10 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         analysis_queue=int(env.get("LIVERSIRA_ANALYSIS_QUEUE") or defaults.analysis_queue),
         analysis_timeout_seconds=int(env.get("LIVERSIRA_ANALYSIS_TIMEOUT_SECONDS") or
                                      defaults.analysis_timeout_seconds),
+        cache_mode=(env.get("LIVERSIRA_CACHE") or defaults.cache_mode).strip().lower(),
+        redis_url=(env.get("REDIS_URL") or "").strip(),
+        cache_ttl_seconds=float(env.get("LIVERSIRA_CACHE_TTL_SECONDS") or defaults.cache_ttl_seconds),
+        cache_max_items=int(env.get("LIVERSIRA_CACHE_MAX_ITEMS") or defaults.cache_max_items),
     )
 
 

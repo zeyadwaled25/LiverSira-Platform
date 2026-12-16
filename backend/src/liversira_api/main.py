@@ -14,7 +14,9 @@ from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
+from liversira_api import monitoring
 from liversira_api.analysis import AnalysisQueue
+from liversira_api.cache import make_cache
 from liversira_api.config import Settings, get_settings
 from liversira_api.db import Database
 from liversira_api.latency import LatencyMiddleware, LatencyWindow
@@ -121,6 +123,10 @@ def create_app(settings: Settings | None = None, models: Models | None = None) -
     # Background case analysis (POST /api/cases with Prefer: respond-async): worker threads in this process.
     app.state.analysis = AnalysisQueue(app.state.database, settings.analysis_workers, settings.analysis_queue,
                                        app.state.latency)
+    # Optional cache, off by default (LIVERSIRA_CACHE=memory or REDIS_URL): monitoring aggregates only.
+    app.state.cache = make_cache(settings.cache_mode, settings.redis_url, settings.cache_max_items)
+    if app.state.cache.enabled:
+        monitoring.invalidate_on_writes(app.state.database.sessions, app.state.cache)
     # Off by default (LIVERSIRA_TRACING): then the OpenTelemetry SDK is not even imported.
     setup_tracing(app, app.state.database.engine, settings)
 

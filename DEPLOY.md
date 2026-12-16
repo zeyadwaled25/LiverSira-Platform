@@ -153,6 +153,29 @@ server first (`backend/src/liversira_api/tracing.py`, `ALLOWED`): method, route 
 SQL text with `?` placeholders, model kind and outcome. Never the real path (ids), the query string,
 the client address, headers, SQL parameters or an error's message.
 
+## Cache (optional)
+
+Off by default: every request computes its answer, as before. The only thing it caches is the admin's
+model-monitoring page (`GET /api/admin/monitoring`): aggregates over every model run, the same for
+every admin, which take longer to count as cases accumulate. Never a case, an image, a report, a
+model result, a consent or anything about one patient or one user.
+
+| Variable | Effect |
+|---|---|
+| `LIVERSIRA_CACHE=memory` | kept in this process (enough for one instance, such as the Space) |
+| `REDIS_URL=redis://host:6379/0` | kept in Redis and shared by every instance (needs `pip install -e "backend[redis]"`; the Docker image has it) |
+| `LIVERSIRA_CACHE_TTL_SECONDS` | `60` by default |
+
+A new or deleted case or model run makes the cached numbers stale at once (the next request counts
+again); the response-time block is always live. If Redis is set but cannot be reached at start, the
+log says so and the app runs with no cache; a Redis error during a request is logged and that request
+computes its answer itself. When several requests miss at once, one computes and the others wait for
+it (one lock per key, and a short `SET NX PX` lock in Redis).
+
+The model information and the Validation baseline are not in the shared cache on purpose: they are
+read once per process from the frozen files the instance itself checked against their manifests, so
+sharing them could only let one instance show another's files.
+
 ## Database migrations
 
 The schema is managed by Alembic (`backend/migrations/versions/`). `0001` is the baseline: the

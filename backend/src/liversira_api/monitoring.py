@@ -97,3 +97,36 @@ def cv_summary(rows: Iterable[tuple[str, dict[str, Any] | None, str | None]]) ->
                                   if status == "succeeded")),
         "versions": dict(Counter(version or "unknown" for _, _, version in rows)),
     }
+
+
+# ── the optional cache (cache.py): the monitoring aggregates change when cases or model runs do ──
+
+NAMESPACE = "monitoring"
+WRITES = ("Case", "AIInference")  # added, changed or deleted
+DELETES = ("User",)  # a deleted account takes its cases with it
+
+
+def invalidate_on_writes(sessions, cache) -> None:
+    """After a commit that added, changed or deleted a case or a model run (or deleted an account), the
+    cached monitoring aggregates are not read again. Writes outside the ORM would be missed: none exist,
+    and the time to live bounds it anyway."""
+    from sqlalchemy import event
+
+    def changed(session) -> bool:
+        written = {type(o).__name__ for o in (*session.new, *session.dirty, *session.deleted)}
+        deleted = {type(o).__name__ for o in session.deleted}
+        return bool(written & set(WRITES) or deleted & set(DELETES))
+
+    @event.listens_for(sessions, "after_flush")
+    def remember(session, flush_context):
+        if changed(session):
+            session.info["monitoring_changed"] = True
+
+    @event.listens_for(sessions, "after_commit")
+    def forget(session):
+        if session.info.pop("monitoring_changed", False):
+            cache.bump(NAMESPACE)
+
+    @event.listens_for(sessions, "after_rollback")
+    def drop(session):
+        session.info.pop("monitoring_changed", None)
