@@ -58,7 +58,7 @@ checkpoint (see the NLP section of the LiverSira-AI README).
 | `LIVERSIRA_TRACING_EXPORTER` | `otlp` | `otlp` (to `OTEL_EXPORTER_OTLP_ENDPOINT`, with `OTEL_EXPORTER_OTLP_HEADERS`) or `console` (the server log) |
 | `LIVERSIRA_TRACING_SAMPLE_RATIO` | `0.1` | Share of traces kept, 0 to 1 |
 | `LIVERSIRA_CACHE` | `off` | `memory` keeps the admin's monitoring aggregates in this process for a short time ([DEPLOY.md](DEPLOY.md#cache-optional)). Nothing about a patient, a case or a user is ever cached |
-| `REDIS_URL` | unset | A Redis shared by several instances (`redis://host:6379/0`), for the cache; needs the `redis` extra. Unreachable at start: logged, and no cache |
+| `REDIS_URL` | unset | A Redis shared by several instances (`redis://host:6379/0`): the sign-in rate limit, the used Google sign-in tickets and the cache are then shared ([DEPLOY.md](DEPLOY.md#several-instances-optional)); needs the `redis` extra. Unreachable at start: logged, no cache, and the limits stay per process |
 | `LIVERSIRA_CACHE_TTL_SECONDS` | `60` | How long a cached value is kept (each one 10 % more or less, so they do not all expire together) |
 | `LIVERSIRA_CACHE_MAX_ITEMS` | `256` | `memory` only: values kept, least recently used dropped first |
 | `ASSET_BASE_URL` | unset | Build **and** run time: the web app's hashed JS, CSS and fonts load from this address, such as a CDN ([DEPLOY.md](DEPLOY.md#static-files-on-a-cdn-optional)). The API, `index.html` and case images never do |
@@ -130,6 +130,8 @@ routes need `Authorization: Bearer <token>`, and each user sees only their own c
 | GET | `/api/predictions/{id}` | One result with the model's full output |
 | DELETE | `/api/predictions/{id}` | Delete one result |
 | GET | `/api/health` | Liveness |
+| GET | `/healthz` | Liveness for a load balancer: the process answers (nothing else checked) |
+| GET | `/readyz` | Readiness: 200 when the database answers and both models are loaded, else 503 with each check's state; the first call starts loading the models in the background |
 
 Every response carries an `X-Request-ID` header (the caller's own, when it is a plain token of 8–64
 letters, digits, `.`, `_` or `-`); the same ID is stored with the inference records it created.

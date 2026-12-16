@@ -192,23 +192,34 @@ class RedisCache(Cache):
         self.client.delete(PREFIX + f"lock:{key}")
 
 
-def make_cache(mode: str, redis_url: str, max_items: int = 256, connect=None) -> Cache:
-    """The cache the settings ask for: Redis when ``redis_url`` is set, else memory when ``mode`` is
-    ``memory``, else none. A Redis that does not answer now is logged and gives no cache."""
-    if redis_url:
-        try:
-            if connect is None:
-                import redis
+def redis_client(url: str, connect=None):
+    """A connected Redis client for ``url`` (REDIS_URL), or None, logged, when it does not answer now.
+    Shared by the cache, the sign-in rate limit and the used Google tickets."""
+    try:
+        if connect is None:
+            import redis
 
-                connect = lambda url: redis.Redis.from_url(url, socket_timeout=0.5,  # noqa: E731
-                                                           socket_connect_timeout=1)
-            client = connect(redis_url)
-            client.ping()
-            log.info("cache: Redis")
-            return RedisCache(client)
-        except Exception as exc:
-            log.warning("cache: REDIS_URL is set but Redis cannot be reached (%s): no cache", type(exc).__name__)
+            connect = lambda url: redis.Redis.from_url(url, socket_timeout=0.5,  # noqa: E731
+                                                       socket_connect_timeout=1)
+        client = connect(url)
+        client.ping()
+        return client
+    except Exception as exc:
+        log.warning("REDIS_URL is set but Redis cannot be reached (%s): no cache, and the sign-in limits "
+                    "stay per process", type(exc).__name__)
+        return None
+
+
+def make_cache(mode: str, redis_url: str = "", max_items: int = 256, connect=None, client=None) -> Cache:
+    """The cache the settings ask for: Redis when ``redis_url`` is set (or a ``client`` is given), else
+    memory when ``mode`` is ``memory``, else none. A Redis that does not answer now gives no cache."""
+    if redis_url and client is None:
+        client = redis_client(redis_url, connect)
+        if client is None:
             return Cache()
+    if client is not None:
+        log.info("cache: Redis")
+        return RedisCache(client)
     if mode == "memory":
         log.info("cache: in this process, at most %d values", max_items)
         return MemoryCache(max_items)

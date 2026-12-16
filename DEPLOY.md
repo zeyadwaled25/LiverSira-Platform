@@ -201,6 +201,47 @@ stays `'self'`), case images (`private, no-store`) and anything else behind sign
 web version (`/app`) is not moved either. Unset (the default), the build is byte for byte the same as
 before and so are the headers.
 
+## Several instances (optional)
+
+One instance serves the demo, and nothing below is needed for it. To run two or more behind a load
+balancer (each instance loads its own copy of the models: about 1 GB of memory each):
+
+```bash
+echo "REDIS_URL=redis://redis:6379/0" >> .env
+docker compose --profile lb up --build      # nginx on http://localhost:8080, two app instances, Redis
+```
+
+The `lb` profile (off unless named) adds a second instance (`app2`), Redis and nginx
+(`deploy/nginx/nginx.conf`). Without `--profile lb`, `docker compose up` starts the same two services
+as before. A managed load balancer should probe:
+
+* `GET /healthz`: the process is alive (restart it when this fails);
+* `GET /readyz`: 200 when the database answers `SELECT 1` and both models are loaded, else 503 with
+  `{"checks": {"database": "ok", "models": {"cv": "loading", ...}}}`. The first probe starts loading
+  the models in the background, so a new instance warms up before it gets traffic; a model whose files
+  differ from their manifest never loads, so that instance never becomes ready. Health probes are not
+  counted on the monitoring page's response times.
+
+What each instance keeps for itself, and whether that is safe with several:
+
+| State | With several instances |
+|---|---|
+| Sign-in and sign-up rate limit (`ratelimit.py`) | Per process by default, so N instances would allow N times the limit. With `REDIS_URL`: one sliding window in Redis for all (an atomic script; keys are hashes, so Redis holds no address or e-mail). A Redis error falls back to the process's own limit |
+| Google sign-in: state and PKCE | Safe: a signed, HttpOnly cookie that any instance can check with the shared `LIVERSIRA_JWT_SECRET`. Every instance must have the same secret |
+| Google sign-in: used tickets | Per process by default (a ticket could be traded once per instance within its 2 minutes, still only with its verifier). With `REDIS_URL`: once in all (`SET NX` that expires with the ticket) |
+| Optional cache (`LIVERSIRA_CACHE=memory`) | Each instance has its own and sees only its own writes, so another instance's numbers can be up to `LIVERSIRA_CACHE_TTL_SECONDS` old. With `REDIS_URL` the cache and its invalidation are shared |
+| Response times on the monitoring page | Per process by design: each instance shows its own window. Behind a round-robin balancer each window is a sample of the same traffic; for one view of all instances use tracing (`LIVERSIRA_TRACING`) |
+| Background analysis (`Prefer: respond-async`) | Safe: the job is in the database (`analysis_jobs`), so any instance answers the poll; each instance runs the jobs it accepted, and a job lost with its instance is reported failed after `LIVERSIRA_ANALYSIS_TIMEOUT_SECONDS` |
+| Case images and all data | Safe: in the database (`DatabaseStorage`), nothing on the instance's disk |
+| Migrations at start | Safe: `python -m liversira_api.migrate` takes a PostgreSQL advisory lock, so when instances start together one migrates and the others wait, then find the schema current |
+| Retention purge (`LIVERSIRA_DEMO_RETENTION_DAYS`) | Safe: every instance purges at start and hourly; `FOR UPDATE SKIP LOCKED` makes each expired case deleted (and audited) once |
+| Models | Each instance loads its own; `/readyz` keeps it out until they are loaded |
+
+Checked locally with two uvicorn instances behind this nginx config on PostgreSQL, a sign-in limit of 4
+per minute and 10 wrong passwords: 8 attempts got through before a 429 without Redis (4 per
+instance), 4 with `REDIS_URL`. Both instances started their migrations together: one went from empty
+to the newest revision, the other waited and found it up to date.
+
 ## Database migrations
 
 The schema is managed by Alembic (`backend/migrations/versions/`). `0001` is the baseline: the

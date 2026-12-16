@@ -2,6 +2,26 @@
 #   git -C ml lfs pull
 #   echo "LIVERSIRA_JWT_SECRET=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" > .env
 #   docker compose up --build            # http://localhost:8000
+#
+# Optional, off by default: two instances behind nginx, sharing Redis (DEPLOY.md, "Several instances").
+#   echo "REDIS_URL=redis://redis:6379/0" >> .env
+#   docker compose --profile lb up --build   # http://localhost:8080 (the first instance stays on :8000)
+x-app: &app
+  build: .
+  environment:
+    LIVERSIRA_DATABASE_URL: postgresql://liversira:liversira@db/liversira
+    LIVERSIRA_JWT_SECRET: ${LIVERSIRA_JWT_SECRET:?set LIVERSIRA_JWT_SECRET in .env (32+ characters)}
+    # A local demo with test patients: the doctor-patient flow is on. Set it to false in .env to turn it off.
+    LIVERSIRA_PHASE2_REGISTRY: ${LIVERSIRA_PHASE2_REGISTRY:-true}
+    # Empty (the default): sign-in limits and the optional cache stay in each process.
+    REDIS_URL: ${REDIS_URL:-}
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+      required: false  # only in the lb profile
+
 services:
   db:
     image: postgres:17-alpine
@@ -18,17 +38,33 @@ services:
       retries: 30
 
   app:
-    build: .
+    <<: *app
     ports:
       - "8000:7860"
-    environment:
-      LIVERSIRA_DATABASE_URL: postgresql://liversira:liversira@db/liversira
-      LIVERSIRA_JWT_SECRET: ${LIVERSIRA_JWT_SECRET:?set LIVERSIRA_JWT_SECRET in .env (32+ characters)}
-      # A local demo with test patients: the doctor-patient flow is on. Set it to false in .env to turn it off.
-      LIVERSIRA_PHASE2_REGISTRY: ${LIVERSIRA_PHASE2_REGISTRY:-true}
-    depends_on:
-      db:
-        condition: service_healthy
+
+  # ── profile "lb": off unless `--profile lb` ──
+  app2:
+    <<: *app
+    profiles: [lb]
+
+  redis:
+    image: redis:7-alpine
+    profiles: [lb]
+    command: ["redis-server", "--save", "", "--appendonly", "no"]  # limits and cache only: nothing to keep
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  lb:
+    image: nginx:1.27-alpine
+    profiles: [lb]
+    ports:
+      - "8080:80"
+    volumes:
+      - ./deploy/nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on: [app, app2]
 
 volumes:
   db:

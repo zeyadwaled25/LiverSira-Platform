@@ -20,6 +20,7 @@ No Google library: the token request is one HTTPS POST (``urllib``), and the cla
 import base64
 import hashlib
 import json
+import logging
 import secrets
 import threading
 import time
@@ -31,6 +32,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import jwt
+
+log = logging.getLogger(__name__)
 
 AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -188,8 +191,8 @@ def identity_from(answer: dict[str, Any], *, client_id: str, nonce: str, now: fl
 
 class _UsedTickets:
     """Tickets already traded, until they expire anyway. One API process serves the demo (see
-    ``ratelimit.py``); behind several, a ticket could be traded once per process within its 2 minutes,
-    and still only by the holder of the verifier."""
+    ``ratelimit.py``); behind several without Redis, a ticket could be traded once per process within its
+    2 minutes, and still only by the holder of the verifier. With REDIS_URL, ``SharedTickets``."""
 
     def __init__(self):
         self._used: dict[str, float] = {}
@@ -209,18 +212,35 @@ class _UsedTickets:
 used_tickets = _UsedTickets()
 
 
+class SharedTickets:
+    """Tickets already traded, in Redis, so each is traded once across every instance (``SET NX`` that
+    expires with the ticket). A Redis error falls back to this process's own list."""
+
+    PREFIX = "liversira:google-ticket:"
+
+    def __init__(self, client):
+        self.client, self.local = client, _UsedTickets()
+
+    def claim(self, jti: str, expires: float) -> bool:
+        try:
+            return bool(self.client.set(self.PREFIX + jti, "1", nx=True, pxat=max(int(expires * 1000), 1)))
+        except Exception as exc:
+            log.warning("google tickets: Redis failed (%s): checking in this process", type(exc).__name__)
+            return self.local.claim(jti, expires)
+
+
 def make_ticket(secret: str, *, user_id: int, token_version: int, remember: bool, challenge: str) -> str:
     return _sign({"sub": str(user_id), "ver": token_version, "remember": remember, "challenge": challenge,
                   "jti": secrets.token_urlsafe(16)}, secret, _TICKET_AUDIENCE, TICKET_SECONDS)
 
 
-def redeem_ticket(ticket: str, verifier: str, secret: str) -> dict[str, Any]:
+def redeem_ticket(ticket: str, verifier: str, secret: str, used=None) -> dict[str, Any]:
     """The ticket's claims, once: raises GoogleError when it is invalid, expired, used or not the caller's."""
     claims = _read(ticket, secret, _TICKET_AUDIENCE)
     if claims is None or not isinstance(claims.get("jti"), str):
         raise GoogleError("ticket_invalid", "This sign-in link has expired. Try again.")
     if not secrets.compare_digest(challenge_of(verifier), str(claims.get("challenge", ""))):
         raise GoogleError("ticket_invalid", "This sign-in was started somewhere else. Try again.")
-    if not used_tickets.claim(claims["jti"], float(claims["exp"])):
+    if not (used or used_tickets).claim(claims["jti"], float(claims["exp"])):
         raise GoogleError("ticket_invalid", "This sign-in link was already used. Try again.")
     return claims

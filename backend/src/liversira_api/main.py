@@ -16,12 +16,14 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from liversira_api import monitoring
 from liversira_api.analysis import AnalysisQueue
-from liversira_api.cache import make_cache
+from liversira_api.cache import Cache, make_cache, redis_client
 from liversira_api.config import Settings, get_settings
 from liversira_api.db import Database
 from liversira_api.latency import LatencyMiddleware, LatencyWindow
 from liversira_api.tracing import setup_tracing, shutdown_tracing
-from liversira_api.ratelimit import RateLimiter
+from liversira_api.identity.google import SharedTickets
+from liversira_api.ratelimit import make_rate_limiter
+from liversira_api.readiness import Readiness
 from liversira_api.routers import admin, auth, care, cases, dashboard, predictions, records, review, verification
 from liversira_api.services import ModelService, Models
 
@@ -94,7 +96,11 @@ def create_app(settings: Settings | None = None, models: Models | None = None) -
         check_database_is_current(settings.database_url)
     else:
         app.state.database.create_tables()
-    app.state.auth_limiter = RateLimiter(settings.auth_rate_limit_per_minute)
+    # Optional (REDIS_URL): state shared by several instances behind a load balancer. Unset, or Redis not
+    # answering at start: the sign-in limit, the used Google tickets and the optional cache stay per process.
+    shared = redis_client(settings.redis_url) if settings.redis_url else None
+    app.state.auth_limiter = make_rate_limiter(settings.auth_rate_limit_per_minute, shared)
+    app.state.used_tickets = SharedTickets(shared) if shared is not None else None  # None: this process's
     app.state.models = models or ModelService(settings.ml_root, nlp_device=settings.nlp_device,
                                                  image_device=settings.image_device)
 
@@ -136,7 +142,8 @@ def create_app(settings: Settings | None = None, models: Models | None = None) -
     app.state.analysis = AnalysisQueue(app.state.database, settings.analysis_workers, settings.analysis_queue,
                                        app.state.latency)
     # Optional cache, off by default (LIVERSIRA_CACHE=memory or REDIS_URL): monitoring aggregates only.
-    app.state.cache = make_cache(settings.cache_mode, settings.redis_url, settings.cache_max_items)
+    app.state.cache = (Cache() if settings.redis_url and shared is None  # Redis asked for but down: no cache
+                       else make_cache(settings.cache_mode, max_items=settings.cache_max_items, client=shared))
     if app.state.cache.enabled:
         monitoring.invalidate_on_writes(app.state.database.sessions, app.state.cache)
     # Off by default (LIVERSIRA_TRACING): then the OpenTelemetry SDK is not even imported.
@@ -150,6 +157,18 @@ def create_app(settings: Settings | None = None, models: Models | None = None) -
     @app.get("/api/health", tags=["health"])
     def health() -> dict:
         return {"status": "ok"}
+
+    # For a load balancer (readiness.py): liveness, and readiness (database and both models).
+    app.state.readiness = Readiness(app.state.database, app.state.models)
+
+    @app.get("/healthz", tags=["health"])
+    def healthz() -> dict:
+        return {"status": "ok"}
+
+    @app.get("/readyz", tags=["health"], responses={503: {"description": "Not ready yet"}})
+    def readyz() -> JSONResponse:
+        ready, body = app.state.readiness.check()
+        return JSONResponse(body, status_code=200 if ready else 503, headers={"Cache-Control": "no-store"})
 
     app.include_router(auth.router)
     app.include_router(auth.public)

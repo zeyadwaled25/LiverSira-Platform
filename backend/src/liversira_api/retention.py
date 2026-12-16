@@ -35,7 +35,10 @@ def _aware(value: datetime) -> datetime:
 def purge_expired(db: Session, now: datetime | None = None, on_delete=None) -> int:
     """Delete the cases whose ``expires_at`` has passed. ``on_delete(case)`` runs before each delete."""
     now = now or datetime.now(timezone.utc)
-    rows = db.scalars(select(Case).where(Case.expires_at.is_not(None), Case.expires_at <= now)).all()
+    # SKIP LOCKED (PostgreSQL; nothing on SQLite): when several instances purge at the same moment (they
+    # all do at start-up), each deletes the rows the others have not taken, instead of failing on them.
+    rows = db.scalars(select(Case).where(Case.expires_at.is_not(None), Case.expires_at <= now)
+                      .with_for_update(skip_locked=True)).all()
     for row in rows:
         if on_delete:
             on_delete(row)

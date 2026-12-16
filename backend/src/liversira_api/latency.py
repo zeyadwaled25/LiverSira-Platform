@@ -17,6 +17,8 @@ from datetime import datetime, timezone
 
 MAX_ROUTES = 300
 UNMATCHED = "unmatched"
+# A load balancer's health checks (every few seconds) are not the app's traffic: not timed.
+NOT_TIMED = frozenset({"/healthz", "/readyz"})
 
 
 def percentile(ordered: list[float], p: float) -> float:
@@ -70,7 +72,7 @@ class LatencyMiddleware:
         self.app, self.latency = app, window
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http":
+        if scope["type"] != "http" or scope.get("path") in NOT_TIMED:
             return await self.app(scope, receive, send)
         status = 500
 

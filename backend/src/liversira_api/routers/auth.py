@@ -336,7 +336,8 @@ def google_exchange(body: GoogleExchangeRequest, request: Request, db: DbDep, se
     """Trade the ticket a Google sign-in came back with, and the verifier that started it, for a token."""
     _limit(request, db, "google")
     try:
-        claims = google.redeem_ticket(body.ticket, body.verifier, settings.jwt_secret)
+        claims = google.redeem_ticket(body.ticket, body.verifier, settings.jwt_secret,
+                                      getattr(request.app.state, "used_tickets", None))
     except google.GoogleError as e:
         audit.record(db, "auth.google", outcome=audit.DENIED, request=request, details={"reason": e.code},
                      commit=True)
