@@ -27,7 +27,7 @@ from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import Connection, inspect, text
 
-from liversira_api.db import make_engine
+from liversira_api.db import describe, make_engine, round_trip_ms
 
 log = logging.getLogger(__name__)
 
@@ -99,6 +99,9 @@ def upgrade_database(url: str) -> str | None:
             after = current_revision(connection)
         print(f"Database schema: {before or 'empty'} -> {after}" if before != after
               else f"Database schema up to date ({after})", flush=True)
+        with engine.connect() as connection:
+            print(f"Database: {describe(url)}; round trip {round_trip_ms(connection):.1f} ms "
+                  "(median of 5 SELECT 1)", flush=True)
         return after
     finally:
         engine.dispose()
