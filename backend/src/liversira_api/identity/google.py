@@ -101,20 +101,56 @@ def authorize_url(client_id: str, redirect_uri: str, state: str, nonce: str) -> 
 
 # ── step 3: the code, the ID token and its claims ───────────────────────────────────────────────────
 
-def exchange_code(code: str, *, client_id: str, client_secret: str, redirect_uri: str) -> dict[str, Any]:
+# Each try waits at most TRY_SECONDS for Google. A failure that may pass and left the code unused (no
+# connection, 429 or 5xx) is tried again after an exponential pause with full jitter, within
+# TOTAL_SECONDS overall (the 15 s the single request had before). Google's refusal of the code (4xx) is
+# final, and so is a request that went out and timed out: Google may have used the code, and a second
+# try would only get "invalid_grant".
+TRY_SECONDS = 5.0
+TOTAL_SECONDS = 15.0
+TRIES = 3
+BACKOFF_SECONDS = 0.25
+RETRY_STATUSES = {429, 500, 502, 503, 504}
+
+
+def backoff(attempt: int, rand=secrets.SystemRandom().random) -> float:
+    """Full jitter (a random pause between 0 and 0.25 s, 0.5 s, 1 s, ...): clients that failed together do
+    not all try again at the same moment."""
+    return rand() * BACKOFF_SECONDS * 2 ** attempt
+
+
+def exchange_code(code: str, *, client_id: str, client_secret: str, redirect_uri: str,
+                  opener=urllib.request.urlopen, sleep=time.sleep, clock=time.monotonic) -> dict[str, Any]:
     """Google's answer to the code (with ``id_token``). Replaced by a fake in the tests."""
     body = urllib.parse.urlencode({"code": code, "client_id": client_id, "client_secret": client_secret,
                                    "redirect_uri": redirect_uri, "grant_type": "authorization_code"}).encode()
-    request = urllib.request.Request(TOKEN_URL, data=body, method="POST",
-                                     headers={"Content-Type": "application/x-www-form-urlencoded",
-                                              "Accept": "application/json"})
-    try:
-        with urllib.request.urlopen(request, timeout=15) as response:  # noqa: S310 (fixed https URL)
-            return json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        raise GoogleError("google_refused", f"Google refused the code ({e.code})") from e
-    except (urllib.error.URLError, TimeoutError, ValueError) as e:
-        raise GoogleError("google_unreachable", "Cannot reach Google") from e
+    deadline = clock() + TOTAL_SECONDS
+    for attempt in range(TRIES):
+        request = urllib.request.Request(TOKEN_URL, data=body, method="POST",
+                                         headers={"Content-Type": "application/x-www-form-urlencoded",
+                                                  "Accept": "application/json"})
+        timeout = min(TRY_SECONDS, deadline - clock())
+        try:
+            with opener(request, timeout=timeout) as response:  # noqa: S310 (fixed https URL)
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            error = GoogleError("google_refused", f"Google refused the code ({e.code})")
+            error.__cause__ = e
+            if e.code not in RETRY_STATUSES:
+                raise error
+        except TimeoutError as e:
+            # No answer after the request went out: Google may have used the code, so no second try.
+            raise GoogleError("google_unreachable", "Google did not answer in time") from e
+        except OSError as e:  # URLError: no connection (name, refused, connect timeout): nothing was sent
+            error = GoogleError("google_unreachable", "Cannot reach Google")
+            error.__cause__ = e
+        except ValueError as e:
+            raise GoogleError("google_unreachable", "Cannot reach Google") from e
+        pause = backoff(attempt)
+        if attempt == TRIES - 1 or clock() + pause + 1.0 > deadline:
+            raise error
+        sleep(pause)
+    raise AssertionError("unreachable")
 
 
 def identity_from(answer: dict[str, Any], *, client_id: str, nonce: str, now: float | None = None) -> GoogleIdentity:
