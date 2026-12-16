@@ -12,7 +12,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from sqlalchemy import case as sa_case
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import joinedload, load_only
 
 from liversira_api import audit
 
@@ -22,7 +22,7 @@ from liversira_api.deidentify import DEIDENTIFY_VERSION, deidentify
 from liversira_api.deps import ActorDep, CorrelationDep, DbDep, ModelsDep, SettingsDep
 from liversira_api.inferences import add_inference
 from liversira_api.identity.patients import accessible_patients, care_access_for, doctor_link, view_access_for
-from liversira_api.models import Case, PatientProfile
+from liversira_api.models import Case, PatientProfile, User
 from liversira_api.policies import Actor, forbidden, not_found, require
 from liversira_api.policies.patients import has_care_access, shares_history
 from liversira_api.policies.cases import (
@@ -244,8 +244,21 @@ def list_cases(actor: ActorDep, db: DbDep,
     order = (*priority_order(), Case.created_at.desc(), Case.id.desc()) if sort == "priority" else (
         Case.created_at.desc(), Case.id.desc())
     rows = db.scalars(select(Case).where(*where).order_by(*order).limit(limit).offset(offset)
-                      .options(joinedload(Case.user))).all()  # doctor_name, without a query per row
+                      .options(*summary_only())).all()
     return CasePage(items=rows, total=total, limit=limit, offset=offset)
+
+
+# What ``CaseSummary`` reads. The lists load these columns only: not ``content`` (the whole review, a
+# few kB per case), ``report_text`` or the legacy ``image_data``.
+SUMMARY_COLUMNS = (Case.id, Case.created_at, Case.image_name, Case.image_status, Case.image_label, Case.report_status,
+                   Case.same_exam, Case.flag_count, Case.flag_fields, Case.expires_at, Case.case_type,
+                   Case.review_state, Case.patient_id, Case.user_id, Case.review_priority)
+
+
+def summary_only():
+    """Load options for rows that become ``CaseSummary``: its columns, and the doctor's name in the same
+    query. Reading any other column raises instead of quietly sending one more query per row."""
+    return (load_only(*SUMMARY_COLUMNS, raiseload=True), joinedload(Case.user).load_only(User.full_name))
 
 
 def priority_order():

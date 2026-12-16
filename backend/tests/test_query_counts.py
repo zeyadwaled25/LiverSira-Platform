@@ -134,3 +134,62 @@ def test_the_lists_hold_the_rows_they_were_seeded_with(seeded):
     assert len(patient.get("/api/me/care-links").json()) == 21
     assert len(patient.get("/api/me/examinations").json()) == 20
     assert s["admin"].get("/api/admin/verifications?status=APPROVED&limit=100").json()["total"] == 21
+
+
+# ---- item 4: the lists load only what CaseSummary shows ----------------------------------------------
+
+def statements_of(app, client, url) -> list[str]:
+    seen = []
+
+    def hit(conn, cursor, statement, *args):
+        seen.append(statement)
+
+    event.listen(app.state.database.engine, "before_cursor_execute", hit)
+    try:
+        assert client.get(url).status_code == 200
+    finally:
+        event.remove(app.state.database.engine, "before_cursor_execute", hit)
+    return seen
+
+
+@pytest.mark.parametrize("url", ["/api/cases?limit=100", "/api/cases?sort=priority", "/api/dashboard"])
+def test_the_lists_never_read_the_case_content(seeded, url):
+    app, s = seeded[20]
+    case_queries = [q for q in statements_of(app, s["doctor"], url) if "FROM cases" in q and "count(" not in q]
+    assert case_queries
+    for q in case_queries:
+        for heavy in ("cases.content", "cases.report_text", "cases.image_data"):
+            assert heavy not in q, f"{url} loads {heavy}"
+
+
+def test_the_summaries_are_the_same_as_from_the_whole_rows(seeded):
+    from sqlalchemy import select
+
+    from liversira_api.models import Case
+    from liversira_api.schemas import CaseSummary
+
+    app, s = seeded[20]
+    for url in (f"/api/cases?patient_id={s['patient_id']}&limit=100", "/api/cases?limit=100"):
+        items = s["doctor"].get(url).json()["items"]
+        with app.state.database.sessions() as db:
+            whole = {c.id: c for c in db.scalars(select(Case).where(Case.id.in_([i["id"] for i in items])))}
+            expected = [CaseSummary.model_validate(whole[i["id"]]).model_dump(mode="json") for i in items]
+        assert items == expected and all(i["doctor_name"] for i in items)
+    dash = s["doctor"].get("/api/dashboard").json()
+    assert [c["id"] for c in dash["recent"]] == [c["id"] for c in items[:6]]
+
+
+def test_the_dashboard_counts_in_one_query_match_the_lists(seeded):
+    app, s = seeded[20]
+    doctor = s["doctor"]
+    dash = doctor.get("/api/dashboard").json()
+
+    def total(query=""):
+        return doctor.get(f"/api/cases?limit=1{query}").json()["total"]
+
+    assert dash["cases_total"] == total() == 20
+    assert dash["cases_this_week"] == total("&days=7")
+    assert dash["cases_flagged"] == total("&flagged=true")
+    assert dash["cases_to_review"] == total("&review=pending")
+    assert dash["patient_cases"] == 0 and dash["patients_linked"] == 20
+    assert sum(1 for q in statements_of(app, doctor, "/api/dashboard") if q.startswith("SELECT count(")) == 1
