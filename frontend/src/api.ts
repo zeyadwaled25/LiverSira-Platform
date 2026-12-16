@@ -269,16 +269,19 @@ export const api = {
     if (response.status !== 202) return body as Case;
     return waitForAnalysis(body as AnalysisJob, signal);
   },
-  cases: (params: {
-    flagged?: boolean;
-    review?: "pending" | "done";
-    sort?: "newest" | "priority";
-    days?: number;
-    q?: string;
-    limit?: number;
-    offset?: number;
-    patient_id?: number;
-  }) => request<CasePage>(`/api/cases?${queryString(params)}`),
+  cases: (
+    params: {
+      flagged?: boolean;
+      review?: "pending" | "done";
+      sort?: "newest" | "priority";
+      days?: number;
+      q?: string;
+      limit?: number;
+      offset?: number;
+      patient_id?: number;
+    },
+    signal?: AbortSignal,
+  ) => request<CasePage>(`/api/cases?${queryString(params)}`, { signal }),
   getCase: (id: number) => request<Case>(`/api/cases/${id}`),
   caseImage: async (id: number) => (await send(`/api/cases/${id}/image`)).blob(),
   removeCase: (id: number) => request<void>(`/api/cases/${id}`, { method: "DELETE" }),

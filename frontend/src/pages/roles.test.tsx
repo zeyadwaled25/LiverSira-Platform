@@ -450,7 +450,7 @@ test("the dashboard's review count opens History on the same cases, with the sam
     offset: 0,
   }));
   await act(async () => fireEvent.click(tile!));
-  expect(cases).toHaveBeenLastCalledWith(expect.objectContaining({ review: "pending" }));
+  expect(cases).toHaveBeenLastCalledWith(expect.objectContaining({ review: "pending" }), expect.any(AbortSignal));
   expect(await screen.findByText("waiting.png")).toBeInTheDocument();
   expect(screen.queryByText("done.png")).not.toBeInTheDocument();
   expect(screen.getByRole("combobox", { name: "Show cases" })).toHaveValue("review");
@@ -491,7 +491,10 @@ test("the dashboard lists critical flags first, then review flags, then counts t
 
   const cases = vi.spyOn(api, "cases").mockResolvedValue({ items: [], total: 0, limit: 10, offset: 0 });
   await act(async () => fireEvent.click(screen.getByText("To check first").closest("a")!));
-  expect(cases).toHaveBeenLastCalledWith(expect.objectContaining({ flagged: true, sort: "priority" }));
+  expect(cases).toHaveBeenLastCalledWith(
+    expect.objectContaining({ flagged: true, sort: "priority" }),
+    expect.any(AbortSignal),
+  );
 });
 
 test("a linked patient's case filed by another doctor opens read only", async () => {

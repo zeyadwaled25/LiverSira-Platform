@@ -63,21 +63,22 @@ export default function HistoryPage() {
     return () => clearTimeout(timer);
   }, [text]);
 
+  // A newer search, filter or page cancels the request before it, so an older answer that arrives
+  // late never replaces a newer one (and the server stops working on it).
   useEffect(() => {
-    let live = true;
+    const request = new AbortController();
+    const { signal } = request;
     setLoading(true);
     api
-      .cases({ ...query(filter), q: search, limit: PAGE, offset })
+      .cases({ ...query(filter), q: search, limit: PAGE, offset }, signal)
       .then((p) => {
-        if (!live) return;
+        if (signal.aborted) return;
         setPage(p);
         setError(null);
       })
-      .catch((e) => live && setError(e instanceof ApiError ? e.message : t("history.loadError")))
-      .finally(() => live && setLoading(false));
-    return () => {
-      live = false;
-    };
+      .catch((e) => !signal.aborted && setError(e instanceof ApiError ? e.message : t("history.loadError")))
+      .finally(() => !signal.aborted && setLoading(false));
+    return () => request.abort();
   }, [filter, search, offset, t]);
 
   function chooseFilter(next: Filter) {
