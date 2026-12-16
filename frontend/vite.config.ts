@@ -14,5 +14,7 @@ export default defineConfig({
     globals: true,
     environment: "jsdom",
     setupFiles: ["./src/test-setup.ts"],
+    // fonts.test.ts reads these two as text (?raw), which Vitest otherwise empties.
+    css: { include: [/src\/(fonts|styles)\.css/] },
   },
 });
