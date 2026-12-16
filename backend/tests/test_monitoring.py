@@ -1,6 +1,7 @@
 """Model monitoring for the administrator: aggregates beside the AI's Validation baseline, no text."""
 
 import json
+import re
 import sys
 
 import pytest
@@ -80,8 +81,10 @@ def test_the_admin_sees_aggregates_beside_the_baseline_and_no_text():
     assert body["review_order"]["critical"] == 1 and sum(body["review_order"].values()) == 5
     assert any(v.startswith("release 1.0.0") or v == "unknown" for v in body["nlp"]["model_versions"])
 
-    # Aggregates only: no sentence of any report, no case or user id.
-    text = json.dumps(body)
+    # Aggregates only: no sentence of any report, no case or user id. Response times name route templates
+    # ("/api/cases/{case_id}"), whose placeholders are names, never a value.
+    assert all(not re.search(r"/\d", r["route"]) for r in body["latency"]["routes"])
+    text = json.dumps({k: v for k, v in body.items() if k != "latency"})
     for report in (C1, C2, C4, NODE_THEN_LESION):
         for sentence in report.replace("\n", " ").split(". "):
             words = sentence.strip()

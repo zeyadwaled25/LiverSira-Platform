@@ -50,6 +50,7 @@ checkpoint (see the NLP section of the LiverSira-AI README).
 | `LIVERSIRA_REVERIFY_ON_CREDENTIAL_CHANGE` | `true` | An approved doctor who changes licence or specialty goes back to PENDING (decision D-07) |
 | `LIVERSIRA_PHASE2_REGISTRY` | on in `development`, **off in `production`** | Patients, patient sign-up, doctor-patient links, consent and patient reports. Off: every route answers 404 and the web app hides them. A demo deployment turns it on explicitly with `true`. Test patients only: PENDING_APPROVAL for real use |
 | `LIVERSIRA_FORWARDED_ALLOW_IPS` | `*` | Container and Space only: the proxy addresses whose `X-Forwarded-For` is trusted (audit F-21). Set it where the proxy's address is known |
+| `LIVERSIRA_LATENCY_WINDOW` | `1000` | Response times on the admin's monitoring page: the newest N requests per route are kept in memory for p50/p95/p99. `0` turns the timing off |
 | `LIVERSIRA_AI_COMMIT` | unset | The LiverSira-AI commit, recorded with each inference when `ml/` has neither `.git` nor an `AI_COMMIT` file |
 
 The web app reads `VITE_API_URL` at build time when the API is on another origin.
@@ -247,6 +248,11 @@ server. It reads the stored inference records and never returns one.
   before have no counts (`not_measured`).
 - **Image model:** runs by status (classified, refused, failed) and decision.
 - **Review order:** cases by `review_priority`.
+- **Response times** (`latency`): per route template (`GET /api/cases/{case_id}`, never a real id,
+  query or body), the requests since this process started, and p50, p95, p99 and max in milliseconds
+  over the newest `LIVERSIRA_LATENCY_WINDOW` requests of each route, with the count of 5xx answers.
+  In memory, per process: a restart starts again, and each instance counts its own. `days` does not
+  apply to it.
 
 ## What is explained, and what is not
 

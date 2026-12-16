@@ -67,6 +67,9 @@ class Settings:
     # Where a Google sign-in may return besides this server and the CORS origins: the phone app's scheme.
     # ``exp://`` (Expo Go) is added outside production.
     google_return_schemes: list[str] = field(default_factory=lambda: ["liversira"])
+    # Response times per route for the admin's monitoring page (latency.py): the newest N per route, in
+    # this process's memory. 0 turns the timing off.
+    latency_window: int = 1000
 
     def __post_init__(self) -> None:
         if self.phase2_registry is None:
@@ -124,6 +127,7 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         public_url=env.get("LIVERSIRA_PUBLIC_URL", "").strip().rstrip("/"),
         google_return_schemes=_list(env["LIVERSIRA_GOOGLE_RETURN_SCHEMES"]) if env.get("LIVERSIRA_GOOGLE_RETURN_SCHEMES")
         else defaults.google_return_schemes,
+        latency_window=int(env.get("LIVERSIRA_LATENCY_WINDOW") or defaults.latency_window),
     )
 
 

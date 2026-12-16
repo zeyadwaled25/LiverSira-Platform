@@ -632,4 +632,21 @@ export interface Monitoring {
     versions: Record<string, number>;
   };
   review_order: Record<"critical" | "review" | "c3_count" | "none", number>;
+  /** Response times per route template in this server process; null when timing is off. */
+  latency?: {
+    since: string;
+    window: number;
+    routes: RouteLatency[];
+  } | null;
+}
+
+export interface RouteLatency {
+  route: string;
+  count: number;
+  window: number;
+  errors: number;
+  p50_ms: number;
+  p95_ms: number;
+  p99_ms: number;
+  max_ms: number;
 }

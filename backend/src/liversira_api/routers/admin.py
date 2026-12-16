@@ -190,6 +190,23 @@ class CvMonitoringOut(BaseModel):
     versions: dict[str, int]
 
 
+class RouteLatencyOut(BaseModel):
+    route: str = Field(..., description="Method and route template, e.g. GET /api/cases/{case_id}; never a real id")
+    count: int = Field(..., description="Requests since this process started")
+    window: int = Field(..., description="How many of the newest requests the percentiles cover")
+    errors: int = Field(..., description="Answers with a 5xx status since this process started")
+    p50_ms: float
+    p95_ms: float
+    p99_ms: float
+    max_ms: float
+
+
+class LatencyOut(BaseModel):
+    since: datetime = Field(..., description="When this process started counting (a restart starts again)")
+    window: int = Field(..., description="The newest N requests per route are kept")
+    routes: list[RouteLatencyOut] = Field(..., description="Slowest p95 first")
+
+
 class MonitoringOut(BaseModel):
     generated_at: datetime
     days: int | None = Field(..., description="The window: the last N days, or null for everything stored")
@@ -197,10 +214,12 @@ class MonitoringOut(BaseModel):
     liver_filter: LiverFilterOut
     cv: CvMonitoringOut
     review_order: dict[str, int] = Field(..., description="Cases by review priority: critical, review, c3_count, none")
+    latency: LatencyOut | None = Field(None, description="Response times per route in this process (not limited by "
+                                                         "days); null when LIVERSIRA_LATENCY_WINDOW=0")
 
 
 @router.get("/monitoring", response_model=MonitoringOut)
-def model_monitoring(actor: ActorDep, db: DbDep, settings: SettingsDep,
+def model_monitoring(actor: ActorDep, db: DbDep, settings: SettingsDep, request: Request,
                      days: Annotated[int | None, Query(ge=1, le=3660, description="Only the last N days")] = None
                      ) -> MonitoringOut:
     """How the two models behave on this Platform: counts and rates over the stored inference records,
@@ -231,4 +250,11 @@ def model_monitoring(actor: ActorDep, db: DbDep, settings: SettingsDep,
     return MonitoringOut(
         generated_at=now, days=days, nlp=nlp, liver_filter=monitoring.liver_filter_summary(filter_runs),
         cv=monitoring.cv_summary((r.status, r.output, r.model_version) for r in rows if r.kind == "cv"),
-        review_order=review_order)
+        review_order=review_order, latency=_latency(request))
+
+
+def _latency(request: Request) -> LatencyOut | None:
+    window = getattr(request.app.state, "latency", None)
+    if window is None:
+        return None
+    return LatencyOut(since=window.started_at, window=window.window, routes=window.snapshot())

@@ -299,6 +299,55 @@ function Counts({ rows }: { rows: [string, number | string][] }) {
   );
 }
 
+function ms(value: number) {
+  return value < 10 ? value.toFixed(1) : Math.round(value).toString();
+}
+
+/** Response times per route template (this server process): count, p50, p95, p99 and max, in ms. */
+function Latency({ data }: { data: NonNullable<MonitoringData["latency"]> }) {
+  const { t, dateTime } = useI18n();
+  return (
+    <section className="card about-card" aria-label={t("admin.mon.speed")}>
+      <h2>{t("admin.mon.speed")}</h2>
+      <p className="muted small">{t("admin.mon.speedLead", { since: dateTime(data.since), n: data.window })}</p>
+      {data.routes.length === 0 ? (
+        <p className="muted">{t("admin.mon.speedEmpty")}</p>
+      ) : (
+        <div className="table-wrap">
+          <table className="data-table admin-table">
+            <thead>
+              <tr>
+                <th>{t("admin.mon.route")}</th>
+                <th>{t("admin.mon.requests")}</th>
+                <th>p50 (ms)</th>
+                <th>p95 (ms)</th>
+                <th>p99 (ms)</th>
+                <th>{t("admin.mon.max")} (ms)</th>
+                <th>{t("admin.mon.errors")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.routes.map((r) => (
+                <tr key={r.route} className={r.errors > 0 ? "warn" : undefined}>
+                  <td>
+                    <bdi dir="ltr">{r.route}</bdi>
+                  </td>
+                  <td dir="ltr">{r.count}</td>
+                  <td dir="ltr">{ms(r.p50_ms)}</td>
+                  <td dir="ltr">{ms(r.p95_ms)}</td>
+                  <td dir="ltr">{ms(r.p99_ms)}</td>
+                  <td dir="ltr">{ms(r.max_ms)}</td>
+                  <td dir="ltr">{r.errors}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
 /** How the models behave on this server, beside the AI's Validation baseline. Counts only. */
 function Monitoring() {
   const { t, dateTime } = useI18n();
@@ -403,6 +452,7 @@ function Monitoring() {
           />
         </section>
       </div>
+      {data.latency && <Latency data={data.latency} />}
     </div>
   );
 }

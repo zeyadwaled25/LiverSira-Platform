@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from liversira_api.config import Settings, get_settings
 from liversira_api.db import Database
+from liversira_api.latency import LatencyMiddleware, LatencyWindow
 from liversira_api.ratelimit import RateLimiter
 from liversira_api.routers import admin, auth, care, cases, dashboard, predictions, records, review, verification
 from liversira_api.services import ModelService, Models
@@ -107,6 +108,12 @@ def create_app(settings: Settings | None = None, models: Models | None = None) -
         if settings.production:
             response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         return response
+
+    # Outermost (added last): the time includes every other middleware, compression too. Route templates
+    # only (``GET /api/cases/{case_id}``): no id, query, body or user in these numbers.
+    app.state.latency = LatencyWindow(settings.latency_window) if settings.latency_window > 0 else None
+    if app.state.latency is not None:
+        app.add_middleware(LatencyMiddleware, window=app.state.latency)
 
     @app.exception_handler(Exception)
     async def unexpected(request: Request, exc: Exception) -> JSONResponse:
