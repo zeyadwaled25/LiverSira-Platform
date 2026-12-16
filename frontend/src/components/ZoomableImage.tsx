@@ -142,6 +142,7 @@ export default function ZoomableImage({ src, alt }: { src: string; alt: string }
         <img
           src={src}
           alt=""
+          decoding="async"
           draggable={false}
           style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
         />

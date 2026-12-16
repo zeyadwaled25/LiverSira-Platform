@@ -238,7 +238,7 @@ export default function NewCasePage() {
           >
             {draft.preview ? (
               <>
-                <img src={draft.preview} alt={t("new.selected")} />
+                <img src={draft.preview} alt={t("new.selected")} decoding="async" />
                 <span className="small">
                   <bdi>{draft.file?.name}</bdi> · {t("new.change")}
                 </span>
