@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from fastapi.responses import RedirectResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import func, select
+from sqlalchemy.orm import selectinload
 
 from liversira_api import audit
 from liversira_api.deps import ActorDep, DbDep, SettingsDep, UserDep
@@ -385,7 +386,9 @@ def export_me(user: UserDep, request: Request, db: DbDep) -> Response:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("account.json", _json(UserOut.model_validate(user).model_dump(mode="json")))
-        for case in db.scalars(select(Case).where(Case.user_id == user.id).order_by(Case.id)):
+        # Inference records in one query; images are read one case at a time (not all held in memory).
+        for case in db.scalars(select(Case).where(Case.user_id == user.id).order_by(Case.id)
+                               .options(selectinload(Case.inferences))):
             inferences = [{c.name: getattr(i, c.name) for c in i.__table__.columns} for i in case.inferences]
             z.writestr(f"cases/{case.id}/case.json", _json({
                 "id": case.id, "created_at": case.created_at, "image_name": case.image_name,

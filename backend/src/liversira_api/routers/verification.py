@@ -10,6 +10,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
+from sqlalchemy.orm import joinedload, selectinload
 
 from liversira_api import audit
 from liversira_api.deps import ActorDep, DbDep, SettingsDep
@@ -142,7 +143,8 @@ def list_verifications(actor: ActorDep, db: DbDep,
     where = [DoctorProfile.verification_status == status_] if status_ else []
     total = db.scalar(select(func.count()).select_from(DoctorProfile).where(*where))
     rows = db.scalars(select(DoctorProfile).where(*where)
-                      .order_by(DoctorProfile.submitted_at.asc(), DoctorProfile.id).limit(limit).offset(offset)).all()
+                      .order_by(DoctorProfile.submitted_at.asc(), DoctorProfile.id).limit(limit).offset(offset)
+                      .options(joinedload(DoctorProfile.user), selectinload(DoctorProfile.history))).all()
     items = [QueueItem(**ProfileOut.model_validate(p).model_dump(), full_name=p.user.full_name, email=p.user.email)
              for p in rows]
     return QueuePage(items=items, total=total)

@@ -14,11 +14,12 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
+from sqlalchemy.orm import joinedload, selectinload
 
 from liversira_api import audit
 from liversira_api.deps import ActorDep, DbDep
 from liversira_api.identity.patients import care_access_for, now, view_access_for
-from liversira_api.models import Case, ClinicalDecision, ClinicalReview, PatientReport, ReportRevision, User
+from liversira_api.models import Case, ClinicalDecision, ClinicalReview, PatientReport, ReportRevision
 from liversira_api.policies import not_found, require
 from liversira_api.policies.cases import can_review_case, can_view_case
 from liversira_api.policies.review import (
@@ -278,8 +279,9 @@ def publish(case_id: int, actor: ActorDep, request: Request, db: DbDep) -> Revie
 
 # ---- the patient ----------------------------------------------------------------------------------
 
-def _examination(db, case: Case, with_report: bool) -> PatientExamination:
-    report = _report(db, case.id)
+def _examination(db, case: Case, with_report: bool, report=False) -> PatientExamination:
+    """``report``: the case's PatientReport when the caller loaded it already (None: it has none)."""
+    report = _report(db, case.id) if report is False else report
     published = None
     if report is not None and report.published_revision_id is not None:
         published = next(r for r in report.revisions if r.id == report.published_revision_id)
@@ -287,7 +289,7 @@ def _examination(db, case: Case, with_report: bool) -> PatientExamination:
     if with_report and published is not None:
         view = PatientReportView(body=published.body, published_at=report.published_at,
                                  revision_no=published.revision_no, corrected=published.revision_no > 1)
-    doctor = db.get(User, case.user_id)
+    doctor = case.user
     return PatientExamination(id=case.id, examined_at=case.created_at,
                               status="REPORT_AVAILABLE" if published is not None else "IN_PROGRESS",
                               doctor_name=doctor.full_name if doctor else "", report=view)
@@ -298,8 +300,12 @@ def my_examinations(actor: ActorDep, db: DbDep) -> list[PatientExamination]:
     """The patient's examinations, newest first, with a neutral status only."""
     patient = my_patient(db, actor)
     cases = db.scalars(select(Case).where(Case.patient_id == patient.id)
-                       .order_by(Case.created_at.desc(), Case.id.desc())).all()
-    return [_examination(db, c, with_report=False) for c in cases]
+                       .order_by(Case.created_at.desc(), Case.id.desc()).options(joinedload(Case.user))).all()
+    # Every case's report and revisions at once, not two queries per case.
+    reports = {r.case_id: r for r in db.scalars(select(PatientReport).where(
+        PatientReport.case_id.in_([c.id for c in cases])).options(selectinload(PatientReport.revisions)))} \
+        if cases else {}
+    return [_examination(db, c, with_report=False, report=reports.get(c.id)) for c in cases]
 
 
 @router.get("/me/examinations/{case_id}", response_model=PatientExamination, dependencies=[Depends(phase2_enabled)])

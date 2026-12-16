@@ -13,6 +13,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
+from sqlalchemy.orm import selectinload
 
 from liversira_api import audit, monitoring
 from liversira_api.ai import registry
@@ -93,7 +94,8 @@ def list_users(actor: ActorDep, db: DbDep,
     if account_status:
         where.append(User.account_status == account_status)
     total = db.scalar(select(func.count()).select_from(User).where(*where))
-    rows = db.scalars(select(User).where(*where).order_by(User.id).limit(limit).offset(offset)).all()
+    rows = db.scalars(select(User).where(*where).order_by(User.id).limit(limit).offset(offset)
+                      .options(selectinload(User.doctor_profile))).all()
     return AccountPage(items=[account_out(u) for u in rows], total=total)
 
 

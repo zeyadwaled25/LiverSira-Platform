@@ -12,6 +12,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from sqlalchemy import case as sa_case
 from sqlalchemy import func, or_, select
+from sqlalchemy.orm import joinedload
 
 from liversira_api import audit
 
@@ -20,11 +21,10 @@ from liversira_api.cases import build_case, review_priority
 from liversira_api.deidentify import DEIDENTIFY_VERSION, deidentify
 from liversira_api.deps import ActorDep, CorrelationDep, DbDep, ModelsDep, SettingsDep
 from liversira_api.inferences import add_inference
-from liversira_api.identity.patients import (accessible_patient_ids, care_access_for, doctor_link,
-                                              history_patient_ids, view_access_for)
+from liversira_api.identity.patients import accessible_patients, care_access_for, doctor_link, view_access_for
 from liversira_api.models import Case, PatientProfile
 from liversira_api.policies import Actor, forbidden, not_found, require
-from liversira_api.policies.patients import has_care_access
+from liversira_api.policies.patients import has_care_access, shares_history
 from liversira_api.policies.cases import (
     can_create_research_case,
     can_delete_case,
@@ -222,9 +222,10 @@ def list_cases(actor: ActorDep, db: DbDep,
     link and consent are open. With ``patient_id`` of a patient the doctor may open: that patient's whole
     history, including cases other linked doctors filed (``doctor_user_id`` says whose)."""
     require(can_list_own_cases(actor), forbidden(DOCTORS_ONLY))
+    open_patients = accessible_patients(db, actor)
     where = [Case.user_id == actor.user_id,
-             or_(Case.patient_id.is_(None), Case.patient_id.in_(accessible_patient_ids(db, actor)))]
-    if patient_id is not None and patient_id in history_patient_ids(db, actor):
+             or_(Case.patient_id.is_(None), Case.patient_id.in_([p.id for p in open_patients]))]
+    if patient_id is not None and any(p.id == patient_id and shares_history(p) for p in open_patients):
         # A linked patient's whole history, whoever filed each case (read only for the others' cases).
         where = [Case.patient_id == patient_id]
     if flagged is not None:
@@ -242,7 +243,8 @@ def list_cases(actor: ActorDep, db: DbDep,
     total = db.scalar(select(func.count()).select_from(Case).where(*where))
     order = (*priority_order(), Case.created_at.desc(), Case.id.desc()) if sort == "priority" else (
         Case.created_at.desc(), Case.id.desc())
-    rows = db.scalars(select(Case).where(*where).order_by(*order).limit(limit).offset(offset)).all()
+    rows = db.scalars(select(Case).where(*where).order_by(*order).limit(limit).offset(offset)
+                      .options(joinedload(Case.user))).all()  # doctor_name, without a query per row
     return CasePage(items=rows, total=total, limit=limit, offset=offset)
 
 

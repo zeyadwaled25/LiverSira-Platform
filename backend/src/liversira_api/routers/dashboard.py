@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
+from sqlalchemy.orm import joinedload
 
 from liversira_api.deps import ActorDep, DbDep, SettingsDep
 from liversira_api.identity.patients import accessible_patient_ids, expire_if_due
@@ -57,10 +58,12 @@ def dashboard(actor: ActorDep, db: DbDep, settings: SettingsDep) -> DashboardOut
         if any(expire_if_due(link) for link in links):
             db.commit()
         waiting = sum(1 for link in links if link.status == INVITED)
-    recent = db.scalars(select(Case).where(*mine).order_by(Case.created_at.desc(), Case.id.desc()).limit(6)).all()
+    recent = db.scalars(select(Case).where(*mine).order_by(Case.created_at.desc(), Case.id.desc()).limit(6)
+                        .options(joinedload(Case.user))).all()
     unreviewed = (Case.review_state == "NOT_STARTED", Case.review_priority.is_not(None))
     review_first = db.scalars(select(Case).where(*mine, *unreviewed)
-                              .order_by(*priority_order(), Case.created_at.desc(), Case.id.desc()).limit(5)).all()
+                              .order_by(*priority_order(), Case.created_at.desc(), Case.id.desc()).limit(5)
+                              .options(joinedload(Case.user))).all()
     return DashboardOut(
         cases_total=count(), cases_this_week=count(Case.created_at >= week_ago),
         cases_flagged=count(Case.review_priority.is_not(None)),

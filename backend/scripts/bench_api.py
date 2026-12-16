@@ -15,7 +15,6 @@ import json
 import statistics
 import sys
 import time
-from contextlib import contextmanager
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -26,31 +25,12 @@ import bcrypt  # noqa: E402
 _gensalt = bcrypt.gensalt
 bcrypt.gensalt = lambda rounds=4, prefix=b"2b": _gensalt(4, prefix)  # seeding speed only: 4 rounds, not 12
 
-from fastapi.testclient import TestClient  # noqa: E402
-from sqlalchemy import event  # noqa: E402
 
 from liversira_api.config import Settings  # noqa: E402
 from liversira_api.main import create_app  # noqa: E402
 
-from test_cases import C1, C2, FakeModels, SECRET, post_case  # noqa: E402
-from test_care_links import PATIENT, claim, verified_doctor  # noqa: E402
-from test_identity import admin_client  # noqa: E402
-
-
-class Counter:
-    def __init__(self, engine):
-        self.n = 0
-        event.listen(engine, "before_cursor_execute", self._hit)
-
-    def _hit(self, *args, **kwargs):
-        self.n += 1
-
-    @contextmanager
-    def count(self):
-        start = self.n
-        box = {}
-        yield box
-        box["queries"] = self.n - start
+from test_cases import FakeModels, SECRET  # noqa: E402
+from test_query_counts import count_queries, endpoints, seed  # noqa: E402
 
 
 def fresh_database(url: str) -> None:
@@ -65,58 +45,6 @@ def fresh_database(url: str) -> None:
     engine.dispose()
 
 
-def seed(app, rows: int) -> dict:
-    """``rows`` research cases, ``rows`` linked patients, and one patient shared by min(rows, 20) doctors."""
-    admin = admin_client(app)
-    doctor = verified_doctor(app, admin, "doc@example.com")
-    for i in range(rows):
-        r = post_case(doctor, C1 if i % 2 else C2, name=f"scan-{i}.png")
-        assert r.status_code == 201, r.text
-    patients = []
-    for i in range(rows):
-        inv = doctor.post("/api/patients", json={**PATIENT, "display_name": f"Synthetic {i}"}).json()
-        client, r = claim(app, inv["invite_token"], email=f"p{i}@example.com")
-        assert r.status_code == 201, r.text
-        patients.append((inv["patient"]["id"], client))
-    shared_id, shared = patients[0]
-    for i in range(min(rows, 20)):
-        other = verified_doctor(app, admin, f"other{i}@example.com")
-        r = other.post("/api/patients/link", json={"email": "p0@example.com"})
-        assert r.status_code == 201, r.text
-        link = [x for x in shared.get("/api/me/care-links").json() if x["status"] == "INVITED"][0]
-        r = shared.post(f"/api/me/care-links/{link['id']}/accept",
-                        json={"consent": True, "consent_version": "v2-draft"})
-        assert r.status_code == 200, r.text
-        r = other.post("/api/cases", files={"image": ("o.png", _image(), "image/png")},
-                       data={"report_text": C1, "same_exam": "true", "patient_id": str(shared_id)})
-        assert r.status_code == 201, r.text
-    case_id = doctor.get("/api/cases?limit=1").json()["items"][0]["id"]
-    return {"admin": admin, "doctor": doctor, "patient": shared, "patient_id": shared_id, "case_id": case_id}
-
-
-def _image():
-    from test_cases import image_bytes
-
-    return image_bytes()
-
-
-def endpoints(s: dict) -> list[tuple[str, TestClient, str]]:
-    return [
-        ("GET /api/cases (20)", s["doctor"], "/api/cases?limit=20"),
-        ("GET /api/cases (100)", s["doctor"], "/api/cases?limit=100"),
-        ("GET /api/cases?patient_id", s["doctor"], f"/api/cases?patient_id={s['patient_id']}&limit=100"),
-        ("GET /api/dashboard", s["doctor"], "/api/dashboard"),
-        ("GET /api/patients", s["doctor"], "/api/patients"),
-        ("GET /api/patients/{id}/record", s["doctor"], f"/api/patients/{s['patient_id']}/record"),
-        ("GET /api/cases/{id}", s["doctor"], f"/api/cases/{s['case_id']}"),
-        ("GET /api/me/care-links", s["patient"], "/api/me/care-links"),
-        ("GET /api/me/examinations", s["patient"], "/api/me/examinations"),
-        ("GET /api/admin/users", s["admin"], "/api/admin/users?limit=100"),
-        ("GET /api/admin/verifications", s["admin"], "/api/admin/verifications?status=APPROVED&limit=100"),
-        ("GET /api/admin/monitoring", s["admin"], "/api/admin/monitoring"),
-    ]
-
-
 def pct(values: list[float], p: float) -> float:
     values = sorted(values)
     k = (len(values) - 1) * p
@@ -125,10 +53,10 @@ def pct(values: list[float], p: float) -> float:
 
 
 def measure(app, s: dict, runs: int) -> dict:
-    counter = Counter(app.state.database.engine)
     out = {}
-    for name, client, url in endpoints(s):
-        with counter.count() as box:
+    for name, who, url in endpoints(s):
+        client = s[who]
+        with count_queries(app.state.database.engine) as n:
             r = client.get(url)
         assert r.status_code == 200, (name, r.status_code, r.text[:200])
         gz = client.get(url, headers={"Accept-Encoding": "gzip, br"})
@@ -137,7 +65,7 @@ def measure(app, s: dict, runs: int) -> dict:
             t = time.perf_counter()
             client.get(url, headers={"Accept-Encoding": "gzip, br"})
             times.append((time.perf_counter() - t) * 1000)
-        out[name] = {"queries": box["queries"], "bytes": len(r.content), "wire_bytes": gz.num_bytes_downloaded,
+        out[name] = {"queries": n(), "bytes": len(r.content), "wire_bytes": gz.num_bytes_downloaded,
                      "encoding": gz.headers.get("content-encoding", "identity"),
                      "p50_ms": round(statistics.median(times), 2), "p95_ms": round(pct(times, 0.95), 2),
                      "p99_ms": round(pct(times, 0.99), 2)}
