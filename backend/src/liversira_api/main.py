@@ -9,6 +9,7 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from brotli_asgi import BrotliMiddleware
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -28,6 +29,12 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
        "media-src 'self' blob:; connect-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; "
        f"form-action 'self'; frame-ancestors {FRAME_ANCESTORS}")
 DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
+# Response compression: Brotli when the client accepts it, gzip otherwise, for bodies of 1000 bytes and
+# more. Not for bodies that are compressed already, where it would only cost CPU: case images (PNG/JPEG,
+# kept byte for byte), the data export (a zip), and image and font files of the built web apps.
+COMPRESS_MIN_BYTES = 1000
+NOT_COMPRESSED = (r"^/api/cases/\d+/image$", r"^/api/auth/me/export$",
+                  r"\.(png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|zip|gz|br|mp4|webm)$")
 
 DESCRIPTION = """
 LiverSira AI: liver ultrasound image classification (HCC vs Hemangioma) and liver lesion
@@ -74,6 +81,11 @@ def create_app(settings: Settings | None = None, models: Models | None = None) -
     app.state.models = models or ModelService(settings.ml_root, nlp_device=settings.nlp_device,
                                                  image_device=settings.image_device)
 
+    # Innermost layer (added first): it sees each route's whole body at once, so it can keep bodies under
+    # COMPRESS_MIN_BYTES as they are and set Content-Length. Outside the correlation middleware below,
+    # every body would arrive as a stream and be compressed whatever its size.
+    app.add_middleware(BrotliMiddleware, quality=4, minimum_size=COMPRESS_MIN_BYTES, gzip_fallback=True,
+                       excluded_handlers=list(NOT_COMPRESSED))
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=False,
                        allow_methods=["GET", "POST", "DELETE"], allow_headers=["Authorization", "Content-Type"],
                        expose_headers=["WWW-Authenticate"])

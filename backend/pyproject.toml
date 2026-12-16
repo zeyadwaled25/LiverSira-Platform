@@ -20,6 +20,8 @@ dependencies = [
     "email-validator==2.4.0",
     "Pillow==13.0.0",
     "numpy==2.5.4",
+    # Brotli response compression with a gzip fallback (main.py)
+    "brotli-asgi==1.7.0",
 ]
 
 [project.optional-dependencies]
