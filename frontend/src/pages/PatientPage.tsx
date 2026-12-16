@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { api, ApiError, type CasePage, type Patient, type PatientRecord } from "../api";
+import { api, ApiError, type CasePage, type Patient, type PatientRecord, type PatientSummary as Summary } from "../api";
 import { hasKey, useI18n } from "../i18n";
 import CaseList from "../components/CaseList";
 import HistoryPanel from "../components/HistoryPanel";
@@ -48,6 +48,18 @@ export default function PatientPage() {
       live = false;
     };
   }, [patientId, version]);
+
+  // The summary tab (the default) asks for the summary beside the patient and the record, rather than
+  // once the patient has arrived. Back on the tab, the panel's own request and this one are the same
+  // request on its way, so it is sent once.
+  const onSummary = tab === "summary";
+  const [summary, setSummary] = useState<Promise<Summary> | undefined>(undefined);
+  useEffect(() => {
+    if (!onSummary) return setSummary(undefined);
+    const load = api.patientSummary(patientId);
+    load.catch(() => {}); // the summary panel shows this error
+    setSummary(load);
+  }, [patientId, version, onSummary]);
 
   const changed = useCallback(() => setVersion((v) => v + 1), []);
 
@@ -107,7 +119,7 @@ export default function PatientPage() {
             <section className="card">
               <h2>{t("rec.summaryTitle")}</h2>
               <p className="muted small">{t("rec.summaryLead")}</p>
-              <PatientSummary key={version} patientId={patient.id} />
+              <PatientSummary key={version} patientId={patient.id} load={summary} />
             </section>
             <aside className="dash-side">
               <section className="card">

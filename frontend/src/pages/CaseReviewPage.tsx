@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, ApiError, type Case, type CaseField } from "../api";
+import { api, ApiError, type Case, type CaseField, type ReviewState } from "../api";
 import { useAuth } from "../auth";
 import { useCaseDraft } from "../caseDraft";
 import FlagBanner, { NotComparedNote } from "../components/FlagBanner";
@@ -20,6 +20,7 @@ export default function CaseReviewPage() {
   const { t, dateTime } = useI18n();
   const { user } = useAuth();
   const [data, setData] = useState<Case | null>(null);
+  const [review, setReview] = useState<Promise<ReviewState> | undefined>(undefined);
   const [image, setImage] = useState<Blob | null>(null);
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -32,6 +33,10 @@ export default function CaseReviewPage() {
     let live = true;
     setData(null);
     setError(null);
+    // The case, its image and its review state are asked for together, not one after another.
+    const reviewState = api.review(caseId);
+    reviewState.catch(() => {}); // the review panel shows this error, once it is on screen
+    setReview(reviewState);
     api
       .getCase(caseId)
       .then((c) => live && setData(c))
@@ -167,7 +172,7 @@ export default function CaseReviewPage() {
         </div>
       </div>
 
-      <ReviewPanel data={data} readOnly={!mine} />
+      <ReviewPanel data={data} readOnly={!mine} load={review} />
 
       {mine && <p className="muted small foot-note">{t("case.footNote")}</p>}
     </div>

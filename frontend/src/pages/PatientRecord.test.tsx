@@ -161,10 +161,10 @@ const record: PatientRecord = {
   ],
 };
 
-async function open(path: string, lang: Lang = "en") {
+async function open(path: string, lang: Lang = "en", patientAnswer: Promise<Patient> = Promise.resolve(patient)) {
   tokenStore.set("token");
   vi.spyOn(api, "me").mockResolvedValue(doctor);
-  vi.spyOn(api, "patient").mockResolvedValue(patient);
+  vi.spyOn(api, "patient").mockReturnValue(patientAnswer);
   vi.spyOn(api, "patients").mockResolvedValue([patient]);
   vi.spyOn(api, "cases").mockResolvedValue({ items: [], total: 0, limit: 50, offset: 0 });
   vi.spyOn(api, "patientSummary").mockResolvedValue(summary);
@@ -198,6 +198,20 @@ test("the patient page opens on the whole status summary", async () => {
   expect(screen.getByText("Propranolol 40 mg")).toBeInTheDocument();
   expect(screen.getByText("Microwave ablation (MWA)")).toBeInTheDocument();
   expect(screen.getByText(/ALT 88 U\/L/)).toBeInTheDocument();
+});
+
+// Item 11: the summary is asked for beside the patient and the record, not once the patient is in.
+test("the summary, the record and the patient are asked for together, the summary once", async () => {
+  await open("/patients/7", "en", new Promise<Patient>(() => {}));
+  expect(api.patient).toHaveBeenCalledWith(7);
+  expect(api.patientRecord).toHaveBeenCalledWith(7);
+  expect(api.patientSummary).toHaveBeenCalledWith(7); // while the patient is still on its way
+});
+
+test("the summary tab sends one summary request", async () => {
+  await open("/patients/7");
+  expect(screen.getByText("Propranolol 40 mg")).toBeInTheDocument();
+  expect(api.patientSummary).toHaveBeenCalledTimes(1);
 });
 
 test("the medical history tab adds a procedure with its date", async () => {

@@ -16,8 +16,17 @@ import {
 } from "./recordText";
 import { imageLabel } from "./text";
 
-/** Loads and shows the patient's whole status. ``compact``: the short version under the report on New case. */
-export default function PatientSummary({ patientId, compact = false }: { patientId: number; compact?: boolean }) {
+/** Loads and shows the patient's whole status. ``compact``: the short version under the report on New case.
+ * ``load``: the summary, already asked for by the page beside the patient (else the component asks). */
+export default function PatientSummary({
+  patientId,
+  compact = false,
+  load,
+}: {
+  patientId: number;
+  compact?: boolean;
+  load?: Promise<Summary>;
+}) {
   const { t } = useI18n();
   const [summary, setSummary] = useState<Summary | null>(null);
   const [failed, setFailed] = useState(false);
@@ -26,14 +35,11 @@ export default function PatientSummary({ patientId, compact = false }: { patient
     let live = true;
     setSummary(null);
     setFailed(false);
-    api
-      .patientSummary(patientId)
-      .then((s) => live && setSummary(s))
-      .catch(() => live && setFailed(true));
+    (load ?? api.patientSummary(patientId)).then((s) => live && setSummary(s)).catch(() => live && setFailed(true));
     return () => {
       live = false;
     };
-  }, [patientId]);
+  }, [patientId, load]);
 
   if (failed) return <p className="muted small">{t("common.error")}</p>;
   if (!summary) return <SkeletonCard />;

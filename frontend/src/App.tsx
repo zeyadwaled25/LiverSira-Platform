@@ -1,5 +1,5 @@
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { lazy, Suspense, type ReactNode } from "react";
+import { createElement, lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import { homeFor } from "./api";
 import { useAuth } from "./auth";
 import Layout from "./components/Layout";
@@ -12,15 +12,51 @@ import { SkeletonPage } from "./components/Skeleton";
 
 // The doctor's everyday screens (dashboard, new case, case review, history) are in the main bundle;
 // the rest load when first opened, behind a skeleton (Layout's Suspense).
-const AboutPage = lazy(() => import("./pages/AboutPage"));
-const AccountPage = lazy(() => import("./pages/AccountPage"));
-const AdminPage = lazy(() => import("./pages/AdminPage"));
-const VerificationPage = lazy(() => import("./pages/VerificationPage"));
-const PatientsPage = lazy(() => import("./pages/PatientsPage"));
-const PatientPage = lazy(() => import("./pages/PatientPage"));
-const CarePage = lazy(() => import("./pages/CarePage"));
-const InvitePage = lazy(() => import("./pages/InvitePage"));
-const GoogleCallbackPage = lazy(() => import("./pages/GoogleCallbackPage"));
+type Module = { default: ComponentType };
+
+/** A page whose code loads on first use (React.lazy). Once its code is here (``preload``), it renders
+ * at once: React.lazy alone would still suspend for a moment and hold the page back ~300 ms. */
+function lazyPage(load: () => Promise<Module>) {
+  let ready: ComponentType | null = null;
+  const preload = () =>
+    load().then((module) => {
+      ready = module.default;
+      return module;
+    });
+  const Lazy = lazy(preload);
+  const Page = () => (ready ? createElement(ready) : <Lazy />);
+  return Object.assign(Page, { preload });
+}
+
+const AboutPage = lazyPage(() => import("./pages/AboutPage"));
+const AccountPage = lazyPage(() => import("./pages/AccountPage"));
+const AdminPage = lazyPage(() => import("./pages/AdminPage"));
+const VerificationPage = lazyPage(() => import("./pages/VerificationPage"));
+const PatientsPage = lazyPage(() => import("./pages/PatientsPage"));
+const PatientPage = lazyPage(() => import("./pages/PatientPage"));
+const CarePage = lazyPage(() => import("./pages/CarePage"));
+const InvitePage = lazyPage(() => import("./pages/InvitePage"));
+const GoogleCallbackPage = lazyPage(() => import("./pages/GoogleCallbackPage"));
+
+const PAGE_AT: [RegExp, { preload: () => Promise<Module> }][] = [
+  [/^\/about$/, AboutPage],
+  [/^\/account$/, AccountPage],
+  [/^\/admin$/, AdminPage],
+  [/^\/verification$/, VerificationPage],
+  [/^\/patients$/, PatientsPage],
+  [/^\/patients\/[^/]+$/, PatientPage],
+  [/^\/care$/, CarePage],
+  [/^\/invite$/, InvitePage],
+  [/^\/auth\/google$/, GoogleCallbackPage],
+];
+
+/** Opened straight at a secondary page (a link, a reload): start loading its code at once, beside the
+ * sign-in check, rather than after it. Returns whether there was one to load. */
+export function preloadPage(path: string): boolean {
+  const found = PAGE_AT.find(([pattern]) => pattern.test(path));
+  found?.[1].preload().catch(() => {}); // a failure shows when the page itself loads it
+  return found !== undefined;
+}
 
 /** UX only: the server checks the role on every request. Each account type starts on its own screen. */
 function Home() {
