@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api, ApiError, type Invitation, type Patient } from "../api";
 import { useAuth } from "../auth";
 import { hasKey, useI18n } from "../i18n";
+import { ShowMoreButton, useShowMore } from "../components/ShowMore";
 import { SkeletonRows } from "../components/Skeleton";
 
 /** A verified doctor's patients and invitations (audit Slice 5; Phase 2, synthetic patients only). */
@@ -21,6 +22,7 @@ export default function PatientsPage() {
   const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
   const allowed = can("patients:invite");
+  const list = useShowMore(patients ?? []);
 
   const load = useCallback(() => {
     api
@@ -183,80 +185,85 @@ export default function PatientsPage() {
         {!patients && <SkeletonRows rows={3} compact />}
         {patients && patients.length === 0 && <p className="muted">{t("patients.none")}</p>}
         {patients && patients.length > 0 && (
-          <div className="table-wrap">
-            <table className="data-table admin-table">
-              <thead>
-                <tr>
-                  <th>{t("patients.ref")}</th>
-                  <th>{t("patients.name")}</th>
-                  <th>{t("patients.link")}</th>
-                  <th>{t("patients.consent")}</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {patients.map((p) => {
-                  const statusKey = `care.${p.link.status}`;
-                  return (
-                    <tr
-                      key={p.id}
-                      className={p.access ? "clickable" : ""}
-                      onClick={p.access ? () => navigate(`/patients/${p.id}`) : undefined}
-                    >
-                      <td>
-                        <bdi>{p.public_ref}</bdi>
-                      </td>
-                      <td>
-                        {p.access ? (
-                          <Link to={`/patients/${p.id}`} onClick={(e) => e.stopPropagation()}>
+          <>
+            <div className="table-wrap">
+              <table className="data-table admin-table">
+                <thead>
+                  <tr>
+                    <th>{t("patients.ref")}</th>
+                    <th>{t("patients.name")}</th>
+                    <th>{t("patients.link")}</th>
+                    <th>{t("patients.consent")}</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {list.shown.map((p) => {
+                    const statusKey = `care.${p.link.status}`;
+                    return (
+                      <tr
+                        key={p.id}
+                        className={p.access ? "clickable" : ""}
+                        onClick={p.access ? () => navigate(`/patients/${p.id}`) : undefined}
+                      >
+                        <td>
+                          <bdi>{p.public_ref}</bdi>
+                        </td>
+                        <td>
+                          {p.access ? (
+                            <Link to={`/patients/${p.id}`} onClick={(e) => e.stopPropagation()}>
+                              <bdi>{p.display_name}</bdi>
+                            </Link>
+                          ) : (
                             <bdi>{p.display_name}</bdi>
-                          </Link>
-                        ) : (
-                          <bdi>{p.display_name}</bdi>
-                        )}
-                        {p.has_account && <span className="muted small block">{t("patients.hasAccount")}</span>}
-                      </td>
-                      <td>
-                        <span className={`status-pill${p.access ? " ok" : p.link.status === "INVITED" ? " warn" : ""}`}>
-                          {hasKey(statusKey) ? t(statusKey) : p.link.status}
-                        </span>
-                      </td>
-                      <td>{p.consent ? t(`consent.${p.consent}`) : "—"}</td>
-                      <td className="row" onClick={(e) => e.stopPropagation()}>
-                        {p.link.status === "INVITED" && (
-                          <button
-                            type="button"
-                            className="btn small"
-                            onClick={() => run(() => api.cancelInvitation(p.link.id))}
+                          )}
+                          {p.has_account && <span className="muted small block">{t("patients.hasAccount")}</span>}
+                        </td>
+                        <td>
+                          <span
+                            className={`status-pill${p.access ? " ok" : p.link.status === "INVITED" ? " warn" : ""}`}
                           >
-                            {t("patients.cancel")}
-                          </button>
-                        )}
-                        {p.link.status === "ACTIVE" && (
-                          <button
-                            type="button"
-                            className="btn small danger"
-                            onClick={() => run(() => api.endCare(p.link.id, ""))}
-                          >
-                            {t("patients.end")}
-                          </button>
-                        )}
-                        {!["INVITED", "ACTIVE"].includes(p.link.status) && (
-                          <button
-                            type="button"
-                            className="btn small"
-                            onClick={() => run(async () => setInvitation(await api.reinvite(p.id)))}
-                          >
-                            {t("patients.reinvite")}
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                            {hasKey(statusKey) ? t(statusKey) : p.link.status}
+                          </span>
+                        </td>
+                        <td>{p.consent ? t(`consent.${p.consent}`) : "—"}</td>
+                        <td className="row" onClick={(e) => e.stopPropagation()}>
+                          {p.link.status === "INVITED" && (
+                            <button
+                              type="button"
+                              className="btn small"
+                              onClick={() => run(() => api.cancelInvitation(p.link.id))}
+                            >
+                              {t("patients.cancel")}
+                            </button>
+                          )}
+                          {p.link.status === "ACTIVE" && (
+                            <button
+                              type="button"
+                              className="btn small danger"
+                              onClick={() => run(() => api.endCare(p.link.id, ""))}
+                            >
+                              {t("patients.end")}
+                            </button>
+                          )}
+                          {!["INVITED", "ACTIVE"].includes(p.link.status) && (
+                            <button
+                              type="button"
+                              className="btn small"
+                              onClick={() => run(async () => setInvitation(await api.reinvite(p.id)))}
+                            >
+                              {t("patients.reinvite")}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <ShowMoreButton hidden={list.hidden} more={list.more} />
+          </>
         )}
       </section>
     </div>

@@ -136,9 +136,7 @@ test("the administrator's model monitoring shows counts beside the Validation ba
   const filter = screen.getByRole("region", { name: "Liver-text filter" });
   expect(filter).toHaveTextContent("A dropped sentence names a lesion and no other organ (possible loss)1");
   expect(screen.getByRole("region", { name: "Review order" })).toHaveTextContent("Count estimated by C3, no flag1");
-  await act(async () =>
-    fireEvent.change(screen.getByRole("combobox", { name: "Period" }), { target: { value: "7" } }),
-  );
+  await act(async () => fireEvent.change(screen.getByRole("combobox", { name: "Period" }), { target: { value: "7" } }));
   expect(monitoring).toHaveBeenLastCalledWith(7);
 });
 
@@ -163,8 +161,26 @@ const LATENCY = {
   since: "2026-12-16T08:00:00Z",
   window: 1000,
   routes: [
-    { route: "POST /api/cases", count: 12, window: 12, errors: 1, p50_ms: 812.4, p95_ms: 1530.2, p99_ms: 1611.9, max_ms: 1650 },
-    { route: "GET /api/cases/{case_id}", count: 40, window: 40, errors: 0, p50_ms: 8.42, p95_ms: 14.9, p99_ms: 21.3, max_ms: 25 },
+    {
+      route: "POST /api/cases",
+      count: 12,
+      window: 12,
+      errors: 1,
+      p50_ms: 812.4,
+      p95_ms: 1530.2,
+      p99_ms: 1611.9,
+      max_ms: 1650,
+    },
+    {
+      route: "GET /api/cases/{case_id}",
+      count: 40,
+      window: 40,
+      errors: 0,
+      p50_ms: 8.42,
+      p95_ms: 14.9,
+      p99_ms: 21.3,
+      max_ms: 25,
+    },
   ],
 };
 
@@ -380,6 +396,52 @@ test("a verified doctor links a patient account by e-mail", async () => {
   expect(link).toHaveBeenCalledWith("pat@example.com");
   expect(screen.getByText(/Request sent/)).toBeInTheDocument();
 });
+
+// Item 12: a long patient list shows 100 rows, and the rest on request.
+test.each(["en", "ar"] as const)(
+  "a long patient list shows its first 100 rows, then more on request (%s)",
+  async (lang) => {
+    const patients = Array.from({ length: 250 }, (_, i) => ({
+      id: i + 1,
+      public_ref: `P-${i + 1}`,
+      display_name: `Synthetic ${i + 1}`,
+      birth_year: null,
+      sex: null,
+      synthetic: true,
+      has_account: false,
+      consent: null,
+      access: false,
+      link: {
+        id: i + 1,
+        status: "ENDED" as const,
+        created_at: "2026-12-12T00:00:00Z",
+        invite_expires_at: null,
+        accepted_at: null,
+        ended_at: null,
+        end_reason: null,
+      },
+    }));
+    vi.spyOn(api, "patients").mockResolvedValue(patients);
+    await renderAs(
+      { ...base, role: "DOCTOR", features: { phase2_registry: true }, capabilities: ["patients:invite"] },
+      "/patients",
+      undefined,
+      undefined,
+      lang,
+    );
+    const rows = () => screen.getAllByText(/^P-\d+$/).length;
+    const more = (n: number) =>
+      screen.getByRole("button", {
+        name: lang === "en" ? `Show more (${n} not shown)` : `عرض المزيد (${n} غير معروضة)`,
+      });
+    expect(rows()).toBe(100);
+    fireEvent.click(more(150));
+    expect(rows()).toBe(200);
+    fireEvent.click(more(50));
+    expect(rows()).toBe(250);
+    expect(screen.queryByRole("button", { name: /Show more|عرض المزيد/ })).not.toBeInTheDocument();
+  },
+);
 
 test("a verified doctor sees their approved licence and a change goes back to review", async () => {
   const approved = {

@@ -762,6 +762,10 @@ form label {
   overflow-x: auto;
   margin-bottom: 0.8rem;
 }
+.show-more {
+  display: block;
+  margin-inline: auto;
+}
 .data-table {
   width: 100%;
   border-collapse: collapse;
