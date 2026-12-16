@@ -123,7 +123,7 @@ test("a report is compared as the same examination unless the doctor says it is 
   await act(async () => {
     fireEvent.click(analyse());
   });
-  expect(create).toHaveBeenCalledWith(expect.any(File), "FINDINGS: one lesion.", false, null);
+  expect(create).toHaveBeenCalledWith(expect.any(File), "FINDINGS: one lesion.", false, null, expect.any(AbortSignal));
 });
 
 test("once the case is saved, the next New case starts empty", async () => {

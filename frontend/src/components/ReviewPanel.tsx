@@ -9,7 +9,17 @@ const DECISIONS: DecisionKind[] = ["MANUAL_REVIEW", "NO_FURTHER_ACTION", "FOLLOW
  * the next action, record decisions, and for a patient's case write and publish the patient report.
  * The server enforces every rule; this panel only shows what it answers. ``readOnly``: another doctor's
  * case of a linked patient, shown without the forms (only the filing doctor adds to it). */
-export default function ReviewPanel({ data, readOnly = false }: { data: Case; readOnly?: boolean }) {
+/** ``load``: the review state, already asked for by the page beside the case itself (so it does not wait
+ * for the case to arrive first). Without it, the panel asks for it. */
+export default function ReviewPanel({
+  data,
+  readOnly = false,
+  load,
+}: {
+  data: Case;
+  readOnly?: boolean;
+  load?: Promise<ReviewState>;
+}) {
   const { t, dateTime } = useI18n();
   const [state, setState] = useState<ReviewState | null>(null);
   const [acknowledged, setAcknowledged] = useState<string[]>([]);
@@ -22,11 +32,10 @@ export default function ReviewPanel({ data, readOnly = false }: { data: Case; re
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    api
-      .review(data.id)
+    (load ?? api.review(data.id))
       .then(setState)
       .catch((e) => setError(e instanceof ApiError ? e.message : t("common.error")));
-  }, [data.id, t]);
+  }, [data.id, load, t]);
 
   async function run(action: () => Promise<ReviewState>, after?: () => void) {
     setError(null);

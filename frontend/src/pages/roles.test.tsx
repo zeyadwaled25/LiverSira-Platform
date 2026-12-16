@@ -33,6 +33,7 @@ async function renderAs(
   path = "/",
   profile?: Partial<DoctorProfile>,
   dashboard?: Partial<Awaited<ReturnType<typeof api.dashboard>>>,
+  lang: "en" | "ar" = "en",
 ) {
   tokenStore.set("token");
   vi.spyOn(api, "me").mockResolvedValue(user);
@@ -65,7 +66,7 @@ async function renderAs(
   });
   await act(async () => {
     render(
-      <I18nProvider lang="en">
+      <I18nProvider lang={lang}>
         <MemoryRouter initialEntries={[path]}>
           <AuthProvider>
             <CaseDraftProvider>
@@ -135,10 +136,76 @@ test("the administrator's model monitoring shows counts beside the Validation ba
   const filter = screen.getByRole("region", { name: "Liver-text filter" });
   expect(filter).toHaveTextContent("A dropped sentence names a lesion and no other organ (possible loss)1");
   expect(screen.getByRole("region", { name: "Review order" })).toHaveTextContent("Count estimated by C3, no flag1");
-  await act(async () =>
-    fireEvent.change(screen.getByRole("combobox", { name: "Period" }), { target: { value: "7" } }),
-  );
+  await act(async () => fireEvent.change(screen.getByRole("combobox", { name: "Period" }), { target: { value: "7" } }));
   expect(monitoring).toHaveBeenLastCalledWith(7);
+});
+
+const EMPTY_MONITORING = {
+  generated_at: "2026-12-15T10:00:00Z",
+  days: null,
+  nlp: { reports: 0, failed: 0, measures: [], versions: {}, model_versions: {}, baseline: null },
+  liver_filter: {
+    reports: 0,
+    measured: 0,
+    not_measured: 0,
+    empty_output: 0,
+    dropped_any: 0,
+    dropped_lesion_sentence: 0,
+    kept_share_median: null,
+    kept_share_under_half: 0,
+  },
+  cv: { images: 0, statuses: {}, decisions: {}, versions: {} },
+  review_order: { critical: 0, review: 0, c3_count: 0, none: 0 },
+};
+const LATENCY = {
+  since: "2026-12-16T08:00:00Z",
+  window: 1000,
+  routes: [
+    {
+      route: "POST /api/cases",
+      count: 12,
+      window: 12,
+      errors: 1,
+      p50_ms: 812.4,
+      p95_ms: 1530.2,
+      p99_ms: 1611.9,
+      max_ms: 1650,
+    },
+    {
+      route: "GET /api/cases/{case_id}",
+      count: 40,
+      window: 40,
+      errors: 0,
+      p50_ms: 8.42,
+      p95_ms: 14.9,
+      p99_ms: 21.3,
+      max_ms: 25,
+    },
+  ],
+};
+
+test.each(["en", "ar"] as const)("the monitoring page shows response times per route (%s)", async (lang) => {
+  vi.spyOn(api, "monitoring").mockResolvedValue({ ...EMPTY_MONITORING, latency: LATENCY });
+  await renderAs({ ...base, role: "SYSTEM_ADMIN" }, "/", undefined, undefined, lang);
+  const tab = lang === "en" ? "Model monitoring" : "مراقبة النماذج";
+  await act(async () => fireEvent.click(screen.getByRole("tab", { name: tab })));
+  const card = await screen.findByRole("region", { name: lang === "en" ? "Response times" : "أزمنة الاستجابة" });
+  const rows = card.querySelectorAll("tbody tr");
+  expect(rows).toHaveLength(2);
+  // Route templates stay left to right inside the Arabic page; numbers in ms, small ones with a decimal.
+  expect(rows[0].querySelector("bdi")).toHaveAttribute("dir", "ltr");
+  expect(rows[0]).toHaveTextContent("POST /api/cases12812153016121650" + "1");
+  expect(rows[0]).toHaveClass("warn"); // a server error
+  expect(rows[1]).toHaveTextContent("GET /api/cases/{case_id}408.4152125" + "0");
+  expect(document.documentElement.dir).toBe(lang === "ar" ? "rtl" : "ltr");
+});
+
+test("no response-times card when the server does not time requests", async () => {
+  vi.spyOn(api, "monitoring").mockResolvedValue({ ...EMPTY_MONITORING, latency: null });
+  await renderAs({ ...base, role: "SYSTEM_ADMIN" });
+  await act(async () => fireEvent.click(screen.getByRole("tab", { name: "Model monitoring" })));
+  await screen.findByRole("region", { name: "Review order" });
+  expect(screen.queryByRole("region", { name: "Response times" })).not.toBeInTheDocument();
 });
 
 test("a doctor sees the verification screen, and asking for review needs the details first", async () => {
@@ -330,6 +397,52 @@ test("a verified doctor links a patient account by e-mail", async () => {
   expect(screen.getByText(/Request sent/)).toBeInTheDocument();
 });
 
+// Item 12: a long patient list shows 100 rows, and the rest on request.
+test.each(["en", "ar"] as const)(
+  "a long patient list shows its first 100 rows, then more on request (%s)",
+  async (lang) => {
+    const patients = Array.from({ length: 250 }, (_, i) => ({
+      id: i + 1,
+      public_ref: `P-${i + 1}`,
+      display_name: `Synthetic ${i + 1}`,
+      birth_year: null,
+      sex: null,
+      synthetic: true,
+      has_account: false,
+      consent: null,
+      access: false,
+      link: {
+        id: i + 1,
+        status: "ENDED" as const,
+        created_at: "2026-12-12T00:00:00Z",
+        invite_expires_at: null,
+        accepted_at: null,
+        ended_at: null,
+        end_reason: null,
+      },
+    }));
+    vi.spyOn(api, "patients").mockResolvedValue(patients);
+    await renderAs(
+      { ...base, role: "DOCTOR", features: { phase2_registry: true }, capabilities: ["patients:invite"] },
+      "/patients",
+      undefined,
+      undefined,
+      lang,
+    );
+    const rows = () => screen.getAllByText(/^P-\d+$/).length;
+    const more = (n: number) =>
+      screen.getByRole("button", {
+        name: lang === "en" ? `Show more (${n} not shown)` : `عرض المزيد (${n} غير معروضة)`,
+      });
+    expect(rows()).toBe(100);
+    fireEvent.click(more(150));
+    expect(rows()).toBe(200);
+    fireEvent.click(more(50));
+    expect(rows()).toBe(250);
+    expect(screen.queryByRole("button", { name: /Show more|عرض المزيد/ })).not.toBeInTheDocument();
+  },
+);
+
 test("a verified doctor sees their approved licence and a change goes back to review", async () => {
   const approved = {
     license_number: "EG-12345",
@@ -399,7 +512,7 @@ test("the dashboard's review count opens History on the same cases, with the sam
     offset: 0,
   }));
   await act(async () => fireEvent.click(tile!));
-  expect(cases).toHaveBeenLastCalledWith(expect.objectContaining({ review: "pending" }));
+  expect(cases).toHaveBeenLastCalledWith(expect.objectContaining({ review: "pending" }), expect.any(AbortSignal));
   expect(await screen.findByText("waiting.png")).toBeInTheDocument();
   expect(screen.queryByText("done.png")).not.toBeInTheDocument();
   expect(screen.getByRole("combobox", { name: "Show cases" })).toHaveValue("review");
@@ -440,7 +553,10 @@ test("the dashboard lists critical flags first, then review flags, then counts t
 
   const cases = vi.spyOn(api, "cases").mockResolvedValue({ items: [], total: 0, limit: 10, offset: 0 });
   await act(async () => fireEvent.click(screen.getByText("To check first").closest("a")!));
-  expect(cases).toHaveBeenLastCalledWith(expect.objectContaining({ flagged: true, sort: "priority" }));
+  expect(cases).toHaveBeenLastCalledWith(
+    expect.objectContaining({ flagged: true, sort: "priority" }),
+    expect.any(AbortSignal),
+  );
 });
 
 test("a linked patient's case filed by another doctor opens read only", async () => {

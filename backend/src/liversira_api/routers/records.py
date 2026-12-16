@@ -15,6 +15,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import select
+from sqlalchemy.orm import joinedload
 
 from liversira_api import audit
 from liversira_api.deps import ActorDep, DbDep
@@ -308,7 +309,8 @@ def _cases(db, actor, patient) -> list[Case]:
     where = [Case.patient_id == patient.id]
     if not shares_history(patient):
         where.append(Case.user_id == actor.user_id)
-    return list(db.scalars(select(Case).where(*where).order_by(Case.created_at.desc(), Case.id.desc())))
+    return list(db.scalars(select(Case).where(*where).order_by(Case.created_at.desc(), Case.id.desc())
+                           .options(joinedload(Case.user))))
 
 
 def _briefs(db, actor, cases: list[Case]) -> list[dict[str, Any]]:

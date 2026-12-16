@@ -132,6 +132,138 @@ The Docker image runs anywhere that runs one and gives it about 1 GB of memory. 
 URL it falls back to SQLite inside the container and says so in the log, so data is lost on restart.
 Build it from a checkout whose `ml/` checkpoints are pulled from Git LFS.
 
+## Tracing (optional)
+
+Off by default. To follow a slow request down to its SQL statements and the model call, set on the
+Space (or in `docker compose`):
+
+| Variable | Example |
+|---|---|
+| `LIVERSIRA_TRACING` | `true` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | the OTLP/HTTP address of any tracing backend you already use (Grafana Cloud, Honeycomb, a Jaeger you run elsewhere) |
+| `OTEL_EXPORTER_OTLP_HEADERS` | its API key, as a Space **secret** (`authorization=Bearer ...`) |
+| `LIVERSIRA_TRACING_SAMPLE_RATIO` | `0.1` (default: 10% of requests) |
+
+Or `LIVERSIRA_TRACING_EXPORTER=console` to print the spans in the server log, with no backend at all.
+The project adds no tracing service of its own.
+
+Each trace has one span per request, named by its route (`POST /api/cases`), one per SQL statement,
+and `model.cv.predict` / `model.nlp.analyze` around the model calls. What is sent is filtered in the
+server first (`backend/src/liversira_api/tracing.py`, `ALLOWED`): method, route template, status code,
+SQL text with `?` placeholders, model kind and outcome. Never the real path (ids), the query string,
+the client address, headers, SQL parameters or an error's message.
+
+## Cache (optional)
+
+Off by default: every request computes its answer, as before. The only thing it caches is the admin's
+model-monitoring page (`GET /api/admin/monitoring`): aggregates over every model run, the same for
+every admin, which take longer to count as cases accumulate. Never a case, an image, a report, a
+model result, a consent or anything about one patient or one user.
+
+| Variable | Effect |
+|---|---|
+| `LIVERSIRA_CACHE=memory` | kept in this process (enough for one instance, such as the Space) |
+| `REDIS_URL=redis://host:6379/0` | kept in Redis and shared by every instance (needs `pip install -e "backend[redis]"`; the Docker image has it) |
+| `LIVERSIRA_CACHE_TTL_SECONDS` | `60` by default |
+
+A new or deleted case or model run makes the cached numbers stale at once (the next request counts
+again); the response-time block is always live. If Redis is set but cannot be reached at start, the
+log says so and the app runs with no cache; a Redis error during a request is logged and that request
+computes its answer itself. When several requests miss at once, one computes and the others wait for
+it (one lock per key, and a short `SET NX PX` lock in Redis).
+
+The model information and the Validation baseline are not in the shared cache on purpose: they are
+read once per process from the frozen files the instance itself checked against their manifests, so
+sharing them could only let one instance show another's files.
+
+## Static files on a CDN (optional)
+
+The built web app's files in `assets/` carry a hash of their content in their name, so the app sends
+them with `Cache-Control: public, max-age=31536000, immutable`; `index.html` is sent with `no-cache`, so
+a new release is picked up on the next visit. That already holds without a CDN.
+
+To serve those hashed files from a CDN later, set the CDN's address when building and when running:
+
+```bash
+docker build --build-arg ASSET_BASE_URL=https://cdn.example.com/liversira .
+# without Docker: ASSET_BASE_URL=... npm --prefix frontend run build, and ASSET_BASE_URL=... for the API
+```
+
+Point the CDN at this app as its origin for `/assets/*` only (a pull CDN). What changes:
+
+* `index.html` loads its scripts, styles and fonts from `https://cdn.example.com/liversira/assets/...`;
+* the API adds the CDN's origin to the Content-Security-Policy for scripts, styles, fonts and images,
+  and sends the hashed files with `Access-Control-Allow-Origin: *` (module scripts and fonts load with
+  CORS from another origin).
+
+What never goes through the CDN: `index.html`, `/favicon.svg`, every `/api/...` call (`connect-src`
+stays `'self'`), case images (`private, no-store`) and anything else behind sign-in. The phone app's
+web version (`/app`) is not moved either. Unset (the default), the build is byte for byte the same as
+before and so are the headers.
+
+## Several instances (optional)
+
+One instance serves the demo, and nothing below is needed for it. To run two or more behind a load
+balancer (each instance loads its own copy of the models: about 1 GB of memory each):
+
+```bash
+echo "REDIS_URL=redis://redis:6379/0" >> .env
+docker compose --profile lb up --build      # nginx on http://localhost:8080, two app instances, Redis
+```
+
+The `lb` profile (off unless named) adds a second instance (`app2`), Redis and nginx
+(`deploy/nginx/nginx.conf`). Without `--profile lb`, `docker compose up` starts the same two services
+as before. A managed load balancer should probe:
+
+* `GET /healthz`: the process is alive (restart it when this fails);
+* `GET /readyz`: 200 when the database answers `SELECT 1` and both models are loaded, else 503 with
+  `{"checks": {"database": "ok", "models": {"cv": "loading", ...}}}`. The first probe starts loading
+  the models in the background, so a new instance warms up before it gets traffic; a model whose files
+  differ from their manifest never loads, so that instance never becomes ready. Health probes are not
+  counted on the monitoring page's response times.
+
+What each instance keeps for itself, and whether that is safe with several:
+
+| State | With several instances |
+|---|---|
+| Sign-in and sign-up rate limit (`ratelimit.py`) | Per process by default, so N instances would allow N times the limit. With `REDIS_URL`: one sliding window in Redis for all (an atomic script; keys are hashes, so Redis holds no address or e-mail). A Redis error falls back to the process's own limit |
+| Google sign-in: state and PKCE | Safe: a signed, HttpOnly cookie that any instance can check with the shared `LIVERSIRA_JWT_SECRET`. Every instance must have the same secret |
+| Google sign-in: used tickets | Per process by default (a ticket could be traded once per instance within its 2 minutes, still only with its verifier). With `REDIS_URL`: once in all (`SET NX` that expires with the ticket) |
+| Optional cache (`LIVERSIRA_CACHE=memory`) | Each instance has its own and sees only its own writes, so another instance's numbers can be up to `LIVERSIRA_CACHE_TTL_SECONDS` old. With `REDIS_URL` the cache and its invalidation are shared |
+| Response times on the monitoring page | Per process by design: each instance shows its own window. Behind a round-robin balancer each window is a sample of the same traffic; for one view of all instances use tracing (`LIVERSIRA_TRACING`) |
+| Background analysis (`Prefer: respond-async`) | Works, but **not durable**: the job's status is in the database (`analysis_jobs`), so any instance answers the poll, but the upload itself (image bytes and report) stays in the memory of the instance that accepted it. See the limits below |
+| Case images and all data | Safe: in the database (`DatabaseStorage`), nothing on the instance's disk |
+| Migrations at start | Safe: `python -m liversira_api.migrate` takes a PostgreSQL advisory lock, so when instances start together one migrates and the others wait, then find the schema current |
+| Retention purge (`LIVERSIRA_DEMO_RETENTION_DAYS`) | Safe: every instance purges at start and hourly; `FOR UPDATE SKIP LOCKED` makes each expired case deleted (and audited) once |
+| Models | Each instance loads its own; `/readyz` keeps it out until they are loaded |
+
+Known limits, by design (no new service is required for one instance):
+
+* **Redis failing after start.** Each instance then logs a warning per failed call and goes on with
+  its own sign-in limit, its own list of used Google tickets and no cache. Requests keep working, but
+  while Redis is down the limits are per instance again (N instances allow N times the limit, and a
+  Google ticket could be traded once per instance within its 2 minutes, still only with its verifier).
+  They are shared again as soon as Redis answers.
+* **`/readyz` does not check Redis**, on purpose: Redis only holds limits and cached numbers that each
+  instance can do without, so a Redis outage should not take every instance out of the load balancer
+  at once. Watch Redis with its own health check and alert on the `Redis failed` warnings.
+* **Background analyses are not durable.** The upload of a `Prefer: respond-async` request is kept in
+  the memory of the instance that accepted it, in its worker queue; only the job's status is in the
+  database. If that instance stops or crashes before the job finishes, nothing can run it again: the
+  job stays pending and is reported failed (503, "upload the case again") after
+  `LIVERSIRA_ANALYSIS_TIMEOUT_SECONDS` (default 600). The app then asks for a new upload. Making jobs
+  recoverable would mean storing uploads before analysis and a shared queue, which is not done here.
+  `LIVERSIRA_ANALYSIS_QUEUE=0` turns background analysis off: every upload is then analysed in its
+  request, as before, header or not.
+* **The Redis computation lock** of the cache lasts 10 s. A computation slower than that can run twice
+  (on two instances), which is only extra work; each lock is released by its own computation only
+  (a token, compare-and-delete), never by one that outlived it.
+
+Checked locally with two uvicorn instances behind this nginx config on PostgreSQL, a sign-in limit of 4
+per minute and 10 wrong passwords: 8 attempts got through before a 429 without Redis (4 per
+instance), 4 with `REDIS_URL`. Both instances started their migrations together: one went from empty
+to the newest revision, the other waited and found it up to date.
+
 ## Database migrations
 
 The schema is managed by Alembic (`backend/migrations/versions/`). `0001` is the baseline: the
@@ -155,6 +287,16 @@ Migrations added by the audit plan (all additive, each with a working downgrade)
 `0004` roles, account status, token version and audit events, `0005` doctor profiles and
 verification, `0006` patients, consent and CareLink, `0007` clinical reviews, decisions and patient
 reports. Take a Neon branch before deploying them (see *Changing the schema*).
+
+Migrations added by the performance checklist (additive, with a working downgrade): `0011`
+composite indexes for the case and patient lists, `0012` the `analysis_jobs` table for background
+case analysis (no patient data: ids, status, times and an error text; finished jobs are deleted
+after a day). Background analysis runs in a thread of the API process, so no worker service is
+needed; a job that was running when the process stopped is reported as failed after
+`LIVERSIRA_ANALYSIS_TIMEOUT_SECONDS` and the app asks for a new upload. With several instances
+behind a load balancer each runs its own jobs, and any instance can answer the poll (the job's status
+is in the database, its upload only in the memory of the instance that accepted it: see *Several
+instances*).
 
 ## Research-demo data protection
 

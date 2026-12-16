@@ -9,7 +9,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from liversira_api.models import CareLink, ConsentRecord, PatientProfile
 from liversira_api.policies.patients import (
@@ -126,15 +126,27 @@ def history_patient_ids(db: Session, actor) -> list[int]:
     """The patients whose whole history ``actor`` may read: open now, and consent v2 or later."""
     from liversira_api.policies.patients import shares_history
 
-    return [pid for pid in accessible_patient_ids(db, actor) if shares_history(db.get(PatientProfile, pid))]
+    return [p.id for p in accessible_patients(db, actor) if shares_history(p)]
+
+
+def with_patient_and_consents():
+    """Load option: each link's patient and the patient's consent rows, in two queries for any number of
+    links (the access check reads both; lazily that is two queries per link)."""
+    return selectinload(CareLink.patient).selectinload(PatientProfile.consents)
 
 
 def accessible_patient_ids(db: Session, actor) -> list[int]:
     """The patients ``actor`` (a doctor) may open now."""
+    return [p.id for p in accessible_patients(db, actor)]
+
+
+def accessible_patients(db: Session, actor) -> list[PatientProfile]:
+    """The patients ``actor`` (a doctor) may open now, with their consent rows loaded (3 queries)."""
     from liversira_api.policies.patients import has_care_access
 
     if not actor.verified_doctor:
         return []
     links = db.scalars(select(CareLink).where(CareLink.doctor_user_id == actor.user_id,
-                                              CareLink.status == LINK_ACTIVE)).all()
-    return [link.patient_id for link in links if has_care_access(actor, link.patient, link)]
+                                              CareLink.status == LINK_ACTIVE)
+                       .options(with_patient_and_consents())).all()
+    return [link.patient for link in links if has_care_access(actor, link.patient, link)]

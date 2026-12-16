@@ -762,6 +762,10 @@ form label {
   overflow-x: auto;
   margin-bottom: 0.8rem;
 }
+.show-more {
+  display: block;
+  margin-inline: auto;
+}
 .data-table {
   width: 100%;
   border-collapse: collapse;
@@ -1624,6 +1628,12 @@ a.stat:hover {
   font-size: 13px;
   color: var(--text-2);
   font-weight: 500;
+}
+/* The placeholder is exactly one line of the number, so the tile keeps its size when the number comes. */
+.stat-value .skeleton {
+  vertical-align: top;
+  width: 2.2ch;
+  height: 1.1em;
 }
 .stat.flag .stat-value {
   color: var(--flag-text);

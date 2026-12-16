@@ -12,12 +12,13 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from sqlalchemy import func, select
+from sqlalchemy.orm import selectinload
 
 from liversira_api import audit
 from liversira_api.deps import ActorDep, DbDep, SettingsDep
 from liversira_api.identity.patients import (
     LinkTransitionError, aware, doctor_link, expire_if_due, find_invitation, invite, new_public_ref, now,
-    record_consent, transition)
+    record_consent, transition, with_patient_and_consents)
 from liversira_api.models import CareLink, PatientProfile, User
 from liversira_api.policies import ACTIVE, DOCTOR, PATIENT, forbidden, not_found, require
 from liversira_api.policies.patients import (
@@ -213,7 +214,7 @@ def list_patients(actor: ActorDep, db: DbDep) -> list[PatientOut]:
     """The doctor's patients: one row per patient, with the newest link and whether access is open now."""
     require(actor.is_(DOCTOR), forbidden("Only a doctor has patients"))
     links = db.scalars(select(CareLink).where(CareLink.doctor_user_id == actor.user_id)
-                       .order_by(CareLink.id.desc())).all()
+                       .order_by(CareLink.id.desc()).options(with_patient_and_consents())).all()
     newest: dict[int, CareLink] = {}
     for link in links:
         newest.setdefault(link.patient_id, link)
@@ -436,9 +437,13 @@ def my_care_links(actor: ActorDep, db: DbDep) -> list[MyCareLinkOut]:
     patient = my_patient(db, actor)
     if any(expire_if_due(link) for link in patient.care_links):
         db.commit()
+    # Every doctor with their profile in one query, not two per link.
+    ids = {link.doctor_user_id for link in patient.care_links}
+    doctors = {u.id: u for u in db.scalars(select(User).where(User.id.in_(ids))
+                                           .options(selectinload(User.doctor_profile)))} if ids else {}
     out = []
     for link in sorted(patient.care_links, key=lambda x: x.id, reverse=True):
-        doctor = db.get(User, link.doctor_user_id)
+        doctor = doctors[link.doctor_user_id]
         profile = doctor.doctor_profile
         out.append(MyCareLinkOut(**CareLinkOut.model_validate(link).model_dump(), doctor_name=doctor.full_name,
                                  doctor_specialty=profile.specialty if profile else None,

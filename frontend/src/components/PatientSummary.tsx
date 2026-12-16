@@ -16,8 +16,20 @@ import {
 } from "./recordText";
 import { imageLabel } from "./text";
 
-/** Loads and shows the patient's whole status. ``compact``: the short version under the report on New case. */
-export default function PatientSummary({ patientId, compact = false }: { patientId: number; compact?: boolean }) {
+/** Loads and shows the patient's whole status. ``compact``: the short version under the report on New case.
+ * ``load``: the summary, already asked for by the page beside the patient (else the component asks). */
+export default function PatientSummary({
+  patientId,
+  compact = false,
+  load,
+  onShown,
+}: {
+  patientId: number;
+  compact?: boolean;
+  load?: Promise<Summary>;
+  /** Called once the summary (or its error) is on screen. */
+  onShown?: () => void;
+}) {
   const { t } = useI18n();
   const [summary, setSummary] = useState<Summary | null>(null);
   const [failed, setFailed] = useState(false);
@@ -26,14 +38,15 @@ export default function PatientSummary({ patientId, compact = false }: { patient
     let live = true;
     setSummary(null);
     setFailed(false);
-    api
-      .patientSummary(patientId)
-      .then((s) => live && setSummary(s))
-      .catch(() => live && setFailed(true));
+    (load ?? api.patientSummary(patientId)).then((s) => live && setSummary(s)).catch(() => live && setFailed(true));
     return () => {
       live = false;
     };
-  }, [patientId]);
+  }, [patientId, load]);
+
+  useEffect(() => {
+    if (summary || failed) onShown?.();
+  }, [summary, failed, onShown]);
 
   if (failed) return <p className="muted small">{t("common.error")}</p>;
   if (!summary) return <SkeletonCard />;
@@ -44,7 +57,8 @@ export function SummaryView({ summary: s, compact = false }: { summary: Summary;
   const { t, lang } = useI18n();
   const sexKey = `patients.${s.sex}`;
   const sex = s.sex && hasKey(sexKey) ? t(sexKey) : null;
-  const who = s.age !== null && sex ? t("rec.ageSex", { age: s.age, sex }) : s.age !== null ? t("rec.age", { age: s.age }) : sex;
+  const who =
+    s.age !== null && sex ? t("rec.ageSex", { age: s.age, sex }) : s.age !== null ? t("rec.age", { age: s.age }) : sex;
   const latest = s.latest_examination;
   const changes = s.imaging_changes.filter((r) => r.changed);
   const labChanges = s.lab_changes.filter((r) => r.trend && r.trend !== "stable");
@@ -232,7 +246,15 @@ function ExamLine({ label, brief }: { label: string; brief: CaseBrief }) {
   );
 }
 
-export function EntryList({ items, empty, showKind = false }: { items: HistoryEntry[]; empty: string; showKind?: boolean }) {
+export function EntryList({
+  items,
+  empty,
+  showKind = false,
+}: {
+  items: HistoryEntry[];
+  empty: string;
+  showKind?: boolean;
+}) {
   const { t, lang } = useI18n();
   if (items.length === 0) return empty ? <p className="muted small">{empty}</p> : null;
   return (
@@ -252,7 +274,10 @@ export function EntryList({ items, empty, showKind = false }: { items: HistoryEn
           <span className="muted small entry-dates">
             {" "}
             {e.kind === "procedure" && e.started_on && t("rec.on", { date: formatDay(lang, e.started_on) })}
-            {e.kind !== "procedure" && e.started_on && !e.ended_on && t("rec.since", { date: formatDay(lang, e.started_on) })}
+            {e.kind !== "procedure" &&
+              e.started_on &&
+              !e.ended_on &&
+              t("rec.since", { date: formatDay(lang, e.started_on) })}
             {e.ended_on &&
               t("rec.fromTo", {
                 from: e.started_on ? formatDay(lang, e.started_on) : "…",

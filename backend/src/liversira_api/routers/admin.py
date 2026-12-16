@@ -13,9 +13,11 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
+from sqlalchemy.orm import selectinload
 
 from liversira_api import audit, monitoring
 from liversira_api.ai import registry
+from liversira_api.cache import Cache
 from liversira_api.cases import REVIEW_PRIORITIES
 from liversira_api.deps import ActorDep, DbDep, SettingsDep
 from liversira_api.identity import actor_of
@@ -93,7 +95,8 @@ def list_users(actor: ActorDep, db: DbDep,
     if account_status:
         where.append(User.account_status == account_status)
     total = db.scalar(select(func.count()).select_from(User).where(*where))
-    rows = db.scalars(select(User).where(*where).order_by(User.id).limit(limit).offset(offset)).all()
+    rows = db.scalars(select(User).where(*where).order_by(User.id).limit(limit).offset(offset)
+                      .options(selectinload(User.doctor_profile))).all()
     return AccountPage(items=[account_out(u) for u in rows], total=total)
 
 
@@ -188,6 +191,23 @@ class CvMonitoringOut(BaseModel):
     versions: dict[str, int]
 
 
+class RouteLatencyOut(BaseModel):
+    route: str = Field(..., description="Method and route template, e.g. GET /api/cases/{case_id}; never a real id")
+    count: int = Field(..., description="Requests since this process started")
+    window: int = Field(..., description="How many of the newest requests the percentiles cover")
+    errors: int = Field(..., description="Answers with a 5xx status since this process started")
+    p50_ms: float
+    p95_ms: float
+    p99_ms: float
+    max_ms: float
+
+
+class LatencyOut(BaseModel):
+    since: datetime = Field(..., description="When this process started counting (a restart starts again)")
+    window: int = Field(..., description="The newest N requests per route are kept")
+    routes: list[RouteLatencyOut] = Field(..., description="Slowest p95 first")
+
+
 class MonitoringOut(BaseModel):
     generated_at: datetime
     days: int | None = Field(..., description="The window: the last N days, or null for everything stored")
@@ -195,16 +215,30 @@ class MonitoringOut(BaseModel):
     liver_filter: LiverFilterOut
     cv: CvMonitoringOut
     review_order: dict[str, int] = Field(..., description="Cases by review priority: critical, review, c3_count, none")
+    latency: LatencyOut | None = Field(None, description="Response times per route in this process (not limited by "
+                                                         "days); null when LIVERSIRA_LATENCY_WINDOW=0")
 
 
 @router.get("/monitoring", response_model=MonitoringOut)
-def model_monitoring(actor: ActorDep, db: DbDep, settings: SettingsDep,
+def model_monitoring(actor: ActorDep, db: DbDep, settings: SettingsDep, request: Request,
                      days: Annotated[int | None, Query(ge=1, le=3660, description="Only the last N days")] = None
                      ) -> MonitoringOut:
     """How the two models behave on this Platform: counts and rates over the stored inference records,
     beside the AI's Validation baseline (``monitor_validation.json``). Aggregates only: no report text,
     no image, no case, patient or user id."""
     require(can_view_monitoring(actor), forbidden(ADMINS_ONLY))
+    # Aggregates only, the same for every admin: the optional cache may keep them (LIVERSIRA_CACHE or
+    # REDIS_URL); a new case or model run makes them stale (monitoring.invalidate_on_writes). Response
+    # times are per process and always live.
+    cache = getattr(request.app.state, "cache", None)
+    if cache is None:  # an app built without one (an empty MemoryCache is falsy: test for None)
+        cache = Cache()
+    data = cache.get_or_compute(monitoring.NAMESPACE, f"days={days}", settings.cache_ttl_seconds,
+                                lambda: _monitoring(db, settings, days).model_dump(mode="json"))
+    return MonitoringOut.model_validate({**data, "latency": _latency(request)})
+
+
+def _monitoring(db, settings, days: int | None) -> MonitoringOut:
     now = datetime.now(timezone.utc)
     where = [AIInference.created_at >= now - timedelta(days=days)] if days else []
     rows = db.execute(select(AIInference.kind, AIInference.status, AIInference.output, AIInference.model_version,
@@ -230,3 +264,10 @@ def model_monitoring(actor: ActorDep, db: DbDep, settings: SettingsDep,
         generated_at=now, days=days, nlp=nlp, liver_filter=monitoring.liver_filter_summary(filter_runs),
         cv=monitoring.cv_summary((r.status, r.output, r.model_version) for r in rows if r.kind == "cv"),
         review_order=review_order)
+
+
+def _latency(request: Request) -> LatencyOut | None:
+    window = getattr(request.app.state, "latency", None)
+    if window is None:
+        return None
+    return LatencyOut(since=window.started_at, window=window.window, routes=window.snapshot())

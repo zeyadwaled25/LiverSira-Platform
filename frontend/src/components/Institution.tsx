@@ -1,13 +1,13 @@
 import { useI18n } from "../i18n";
 
 /** The institution's own logo, when there is one: put the file in frontend/public/ and build with
- * VITE_INSTITUTION_LOGO=/institution-logo.png (any image a browser shows). Without it, a plain
+ * VITE_INSTITUTION_LOGO=/institution-logo.svg (any image a browser shows; SVG or WebP keeps it small). Without it, a plain
  * building mark stands in. The name is "institution.name" in strings.ts. */
 const LOGO_URL = (import.meta.env.VITE_INSTITUTION_LOGO as string | undefined) || "";
 
 export function InstitutionLogo({ size = 28 }: { size?: number }) {
   if (LOGO_URL) {
-    return <img src={LOGO_URL} alt="" width={size} height={size} className="institution-logo" />;
+    return <img src={LOGO_URL} alt="" width={size} height={size} decoding="async" className="institution-logo" />;
   }
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" className="institution-logo">

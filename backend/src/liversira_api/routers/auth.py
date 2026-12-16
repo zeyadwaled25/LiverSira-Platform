@@ -12,14 +12,16 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy import delete as sa_delete
 from sqlalchemy import func, select
+from sqlalchemy.orm import selectinload
 
 from liversira_api import audit
 from liversira_api.deps import ActorDep, DbDep, SettingsDep, UserDep
 from liversira_api.identity import actor_of
 from liversira_api.identity import google
 from liversira_api.identity.patients import new_public_ref
-from liversira_api.models import Case, LabResult, MedicalHistoryEntry, PatientProfile, Prediction, User
+from liversira_api.models import AnalysisJob, Case, LabResult, MedicalHistoryEntry, PatientProfile, Prediction, User
 from liversira_api.policies import ACTIVE, DOCTOR, PATIENT, SYSTEM_ADMIN
 from liversira_api.policies.capabilities import capabilities, feature_flags
 from liversira_api.schemas import (AuthConfigOut, DeleteAccountRequest, GoogleExchangeRequest, LoginRequest, MeOut,
@@ -334,7 +336,8 @@ def google_exchange(body: GoogleExchangeRequest, request: Request, db: DbDep, se
     """Trade the ticket a Google sign-in came back with, and the verifier that started it, for a token."""
     _limit(request, db, "google")
     try:
-        claims = google.redeem_ticket(body.ticket, body.verifier, settings.jwt_secret)
+        claims = google.redeem_ticket(body.ticket, body.verifier, settings.jwt_secret,
+                                      getattr(request.app.state, "used_tickets", None))
     except google.GoogleError as e:
         audit.record(db, "auth.google", outcome=audit.DENIED, request=request, details={"reason": e.code},
                      commit=True)
@@ -385,7 +388,9 @@ def export_me(user: UserDep, request: Request, db: DbDep) -> Response:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("account.json", _json(UserOut.model_validate(user).model_dump(mode="json")))
-        for case in db.scalars(select(Case).where(Case.user_id == user.id).order_by(Case.id)):
+        # Inference records in one query; images are read one case at a time (not all held in memory).
+        for case in db.scalars(select(Case).where(Case.user_id == user.id).order_by(Case.id)
+                               .options(selectinload(Case.inferences))):
             inferences = [{c.name: getattr(i, c.name) for c in i.__table__.columns} for i in case.inferences]
             z.writestr(f"cases/{case.id}/case.json", _json({
                 "id": case.id, "created_at": case.created_at, "image_name": case.image_name,
@@ -436,6 +441,8 @@ def delete_me(body: DeleteAccountRequest, user: UserDep, request: Request, db: D
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, wrong)
     audit.record(db, "account.delete", actor=user, target_type="user", target_id=user.id, request=request,
                  details={"cases": len(user.cases)})
+    # Background analysis jobs (status rows only). PostgreSQL would cascade; SQLite does not enforce it.
+    db.execute(sa_delete(AnalysisJob).where(AnalysisJob.user_id == user.id))
     db.delete(user)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -4,7 +4,8 @@ import uuid
 from datetime import date, datetime, timezone
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text, event
+from sqlalchemy import (JSON, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text,
+                        event)
 from sqlalchemy import true as sa_true
 from sqlalchemy.orm import Mapped, deferred, mapped_column, relationship
 
@@ -83,7 +84,8 @@ class Case(Base):
     __tablename__ = "cases"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # Indexed with created_at and id (``__table_args__``, migration 0011): a doctor's list, newest first.
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     image_name: Mapped[str] = mapped_column(String(255))
     image_type: Mapped[str] = mapped_column(String(32))
     image_sha256: Mapped[str] = mapped_column(String(64))
@@ -113,7 +115,7 @@ class Case(Base):
     # Slice 6 (migration 0007, Phase 2): a case made for a patient through a care link. Null on research
     # cases, which no patient ever sees.
     patient_id: Mapped[int | None] = mapped_column(ForeignKey("patient_profiles.id", ondelete="RESTRICT"),
-                                                   nullable=True, index=True)
+                                                   nullable=True)  # indexed with created_at, id (0011)
     care_link_id: Mapped[int | None] = mapped_column(ForeignKey("care_links.id", ondelete="SET NULL"),
                                                      nullable=True)
     # Migration 0010: the review order (``cases.review_priority``): 1 critical flag, 2 review flag,
@@ -135,6 +137,15 @@ class Case(Base):
                                                       uselist=False)
     inferences: Mapped[list["AIInference"]] = relationship(back_populates="case", cascade="all, delete-orphan",
                                                            order_by="AIInference.created_at")
+
+    # Migration 0011. The lists order by (created_at DESC, id DESC) within one doctor (GET /api/cases, the
+    # dashboard) or one patient (a patient's history, record and examinations): each index reads the
+    # first page in order and stops, instead of filtering every case by date. They also serve the
+    # foreign keys, so they replace the single-column indexes on user_id and patient_id.
+    __table_args__ = (
+        Index("ix_cases_user_id_created_at_id", "user_id", created_at.desc(), id.desc()),
+        Index("ix_cases_patient_id_created_at_id", "patient_id", created_at.desc(), id.desc()),
+    )
 
 
 class ImageAsset(Base):
@@ -508,3 +519,25 @@ class LabResult(Base):
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     removed_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     removed_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+
+class AnalysisJob(Base):
+    """One case analysis run in the background (``POST /api/cases`` with ``Prefer: respond-async``).
+
+    The upload waits in memory in the API process; this row only says how it went, for the app that
+    polls ``GET /api/cases/jobs/{id}``: pending, then done (with the case it made) or failed (with the
+    same status and message the synchronous request would have answered). No image, report or result
+    is stored here. Kept one day after it finishes.
+    """
+
+    __tablename__ = "analysis_jobs"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # random, not guessable
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(16))  # pending, done, failed
+    case_id: Mapped[int | None] = mapped_column(ForeignKey("cases.id", ondelete="SET NULL"), nullable=True)
+    error_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error_detail: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

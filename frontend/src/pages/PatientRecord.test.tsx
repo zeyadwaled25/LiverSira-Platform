@@ -161,13 +161,18 @@ const record: PatientRecord = {
   ],
 };
 
-async function open(path: string, lang: Lang = "en") {
+async function open(
+  path: string,
+  lang: Lang = "en",
+  patientAnswer: Promise<Patient> = Promise.resolve(patient),
+  summaryAnswer: Promise<PatientSummary> = Promise.resolve(summary),
+) {
   tokenStore.set("token");
   vi.spyOn(api, "me").mockResolvedValue(doctor);
-  vi.spyOn(api, "patient").mockResolvedValue(patient);
+  vi.spyOn(api, "patient").mockReturnValue(patientAnswer);
   vi.spyOn(api, "patients").mockResolvedValue([patient]);
   vi.spyOn(api, "cases").mockResolvedValue({ items: [], total: 0, limit: 50, offset: 0 });
-  vi.spyOn(api, "patientSummary").mockResolvedValue(summary);
+  vi.spyOn(api, "patientSummary").mockReturnValue(summaryAnswer);
   vi.spyOn(api, "patientRecord").mockResolvedValue(record);
   vi.spyOn(api, "labTests").mockResolvedValue([
     { code: "alt", name: "ALT", unit: "U/L", low: 7, high: 56, group: "liver" },
@@ -198,6 +203,31 @@ test("the patient page opens on the whole status summary", async () => {
   expect(screen.getByText("Propranolol 40 mg")).toBeInTheDocument();
   expect(screen.getByText("Microwave ablation (MWA)")).toBeInTheDocument();
   expect(screen.getByText(/ALT 88 U\/L/)).toBeInTheDocument();
+});
+
+// Item 11: the summary is asked for beside the patient and the record, not once the patient is in.
+test("the summary, the record and the patient are asked for together, the summary once", async () => {
+  await open("/patients/7", "en", new Promise<Patient>(() => {}));
+  expect(api.patient).toHaveBeenCalledWith(7);
+  expect(api.patientRecord).toHaveBeenCalledWith(7);
+  expect(api.patientSummary).toHaveBeenCalledWith(7); // while the patient is still on its way
+});
+
+test("the summary tab sends one summary request", async () => {
+  await open("/patients/7");
+  expect(screen.getByText("Propranolol 40 mg")).toBeInTheDocument();
+  expect(api.patientSummary).toHaveBeenCalledTimes(1);
+});
+
+// Phase 5 (Lighthouse): on a phone the details card sits under the summary; it appears with the summary so
+// the summary does not push it down as it replaces its placeholder.
+test("the patient's details card appears with the summary, not before it", async () => {
+  let answer: (s: PatientSummary) => void = () => {};
+  await open("/patients/7", "en", Promise.resolve(patient), new Promise((resolve) => (answer = resolve)));
+  expect(screen.getByRole("heading", { name: "Patient status summary" })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Patient details" })).not.toBeInTheDocument();
+  await act(async () => answer(summary));
+  expect(screen.getByRole("heading", { name: "Patient details" })).toBeInTheDocument();
 });
 
 test("the medical history tab adds a procedure with its date", async () => {

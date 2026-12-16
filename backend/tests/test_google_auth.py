@@ -3,8 +3,10 @@ sign-in hardening that came with them. Google itself is faked: no network."""
 
 import base64
 import hashlib
+import json
 import secrets
 import time
+import urllib.error
 import urllib.parse
 
 import jwt
@@ -396,3 +398,102 @@ def test_google_events_are_audited(client, fake_google):
 def test_the_pkce_challenge_follows_rfc_7636():
     assert google.challenge_of("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == \
         "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+
+
+# ── Phase 5: timeouts and retries on the one outbound call ────────────────────────────────────────
+
+class Clock:
+    def __init__(self):
+        self.now = 0.0
+        self.pauses = []
+
+    def sleep(self, seconds):
+        self.pauses.append(seconds)
+        self.now += seconds
+
+
+class Answer:
+    def __init__(self, body: bytes):
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self):
+        return self.body
+
+
+def opener_from(*outcomes, clock=None, took=0.0):
+    """An urlopen that gives each outcome in turn (an exception to raise, or a JSON answer)."""
+    calls = []
+
+    def opener(request, timeout):
+        calls.append(timeout)
+        if clock:
+            clock.now += took
+        outcome = outcomes[len(calls) - 1]
+        if isinstance(outcome, Exception):
+            raise outcome
+        return Answer(json.dumps(outcome).encode())
+
+    return opener, calls
+
+
+def trade(opener, clock):
+    return google.exchange_code("code", client_id="id", client_secret="secret", redirect_uri="https://x/cb",
+                                opener=opener, sleep=clock.sleep, clock=lambda: clock.now)
+
+
+def http_error(code):
+    return urllib.error.HTTPError(google.TOKEN_URL, code, "error", {}, None)
+
+
+def test_a_connection_failure_or_a_5xx_is_tried_again_after_a_jittered_pause():
+    clock = Clock()
+    opener, calls = opener_from(urllib.error.URLError("refused"), http_error(503), {"id_token": "t"})
+    assert trade(opener, clock) == {"id_token": "t"}
+    assert calls == [google.TRY_SECONDS] * 3  # every try has a timeout
+    assert len(clock.pauses) == 2
+    assert 0 <= clock.pauses[0] <= google.BACKOFF_SECONDS and 0 <= clock.pauses[1] <= 2 * google.BACKOFF_SECONDS
+
+
+def test_the_pause_doubles_with_full_jitter():
+    assert google.backoff(0, rand=lambda: 1.0) == google.BACKOFF_SECONDS
+    assert google.backoff(2, rand=lambda: 1.0) == 4 * google.BACKOFF_SECONDS
+    assert google.backoff(2, rand=lambda: 0.0) == 0
+    assert {google.backoff(1) for _ in range(20)} != {google.backoff(1)}  # random, not fixed
+
+
+@pytest.mark.parametrize("code", [400, 401, 403])
+def test_googles_refusal_of_the_code_is_final(code):
+    clock = Clock()
+    opener, calls = opener_from(http_error(code))
+    with pytest.raises(google.GoogleError) as e:
+        trade(opener, clock)
+    assert e.value.code == "google_refused" and len(calls) == 1 and clock.pauses == []
+
+
+def test_a_request_that_timed_out_is_not_sent_again():
+    clock = Clock()
+    opener, calls = opener_from(TimeoutError("read timed out"))
+    with pytest.raises(google.GoogleError) as e:
+        trade(opener, clock)
+    assert e.value.code == "google_unreachable" and len(calls) == 1
+
+
+def test_it_gives_up_after_three_tries_or_the_overall_time():
+    clock = Clock()
+    opener, calls = opener_from(*[urllib.error.URLError("down")] * 3)
+    with pytest.raises(google.GoogleError) as e:
+        trade(opener, clock)
+    assert e.value.code == "google_unreachable" and len(calls) == 3
+
+    clock = Clock()
+    opener, calls = opener_from(*[http_error(502)] * 3, clock=clock, took=7.0)  # each try takes 7 s
+    with pytest.raises(google.GoogleError):
+        trade(opener, clock)
+    assert len(calls) == 2  # no third try that could not finish within the 15 s
+    assert all(timeout <= google.TRY_SECONDS for timeout in calls)

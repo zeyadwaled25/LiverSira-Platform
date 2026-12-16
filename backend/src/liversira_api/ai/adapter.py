@@ -252,6 +252,15 @@ class ModelService:
         meta["runtime"] = registry.runtime(device)
         return meta
 
+    def warm(self) -> None:
+        """Load both models now (``/readyz``). A model that cannot load is logged and stays unavailable;
+        the next request or readiness check tries again."""
+        for lazy in (self._cv, self._nlp):
+            try:
+                lazy.get()
+            except ModelUnavailable:
+                pass
+
     def info(self) -> list[dict[str, Any]]:
         out = []
         for kind, meta, lazy in (("cv", IMAGE_MODEL, self._cv), ("nlp", REPORT_MODEL, self._nlp)):
